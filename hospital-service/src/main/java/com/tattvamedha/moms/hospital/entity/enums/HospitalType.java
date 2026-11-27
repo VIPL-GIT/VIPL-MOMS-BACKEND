@@ -1,0 +1,1 @@
+package com.tattvamedha.moms.hospital.entity.enums; public enum HospitalType { GENERAL, MULTISPECIALTY, SUPERSPECIALTY, CLINIC, DIAGNOSTIC_CENTER, REHABILITATION, OTHER }

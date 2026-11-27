@@ -1,0 +1,3 @@
+package com.tattvamedha.moms.hospital.repository;import com.tattvamedha.moms.hospital.entity.HospitalAuditLog;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
+public interface HospitalAuditLogRepository extends JpaRepository<HospitalAuditLog,UUID>{List<HospitalAuditLog> findTop200ByHospitalIdOrderByCreatedAtDesc(UUID id); org.springframework.data.domain.Page<HospitalAuditLog> findByHospitalId(UUID hospitalId, org.springframework.data.domain.Pageable pageable);
+}

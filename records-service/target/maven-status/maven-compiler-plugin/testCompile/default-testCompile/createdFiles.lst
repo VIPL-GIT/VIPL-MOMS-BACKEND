@@ -1,0 +1,7 @@
+com\tattvamedha\moms\records\ExternalReportsIT.class
+com\tattvamedha\moms\records\ServicePlatformIT.class
+com\tattvamedha\moms\records\UploadCeilingIT.class
+com\tattvamedha\moms\records\FileStorageIT.class
+com\tattvamedha\moms\records\HistorySourceIT.class
+com\tattvamedha\moms\records\FileAttachmentsIT.class
+com\tattvamedha\moms\records\files\FileStorageUnitTest.class

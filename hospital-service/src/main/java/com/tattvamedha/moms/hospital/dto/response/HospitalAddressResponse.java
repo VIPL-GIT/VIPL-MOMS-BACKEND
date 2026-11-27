@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.util.UUID;
+public record HospitalAddressResponse(UUID id,String addressLine1,String addressLine2,String city,String district,String state,String country,String postalCode,Double latitude,Double longitude,boolean primaryAddress,boolean active){}

@@ -1,0 +1,9 @@
+com\tattvamedha\moms\consumer\repository\PatientSearchTermsTest.class
+com\tattvamedha\moms\consumer\PatientSearchIT.class
+com\tattvamedha\moms\consumer\PatientPhotoIT.class
+com\tattvamedha\moms\consumer\RegistrationScenarioIT.class
+com\tattvamedha\moms\consumer\PatientRegistrationIT.class
+com\tattvamedha\moms\consumer\PatientMergeIT.class
+com\tattvamedha\moms\consumer\SchemaBootIT.class
+com\tattvamedha\moms\consumer\PatientAppLinkIT.class
+com\tattvamedha\moms\consumer\PatientTimelineIT.class

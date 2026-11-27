@@ -1,0 +1,102 @@
+{
+  "info": {
+    "_postman_id": "6b889baa-4f40-4a02-b173-6f0756bd8aa4",
+    "name": "MOMS Auth Security Maintenance",
+    "description": "Authenticated maintenance status and password change examples.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "currentPassword",
+      "value": ""
+    },
+    {
+      "key": "newPassword",
+      "value": "ChangeMe#2026Secure"
+    },
+    {
+      "key": "deviceInstallationId",
+      "value": "postman-auth-device-001"
+    },
+    {
+      "key": "deviceIdentifier",
+      "value": "POSTMAN-WINDOWS-DEVICE"
+    }
+  ],
+  "item": [
+    {
+      "name": "Get security maintenance status",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/profile/security/maintenance",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "profile",
+            "security",
+            "maintenance"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Change password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"currentPassword\": \"{{currentPassword}}\",\n  \"newPassword\": \"{{newPassword}}\",\n  \"confirmPassword\": \"{{newPassword}}\",\n  \"logoutOtherDevices\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/profile/password/change",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "profile",
+            "password",
+            "change"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.time.LocalDate;import java.util.UUID;
+public record HospitalAccreditationResponse(UUID id,String accreditationBody,String certificateNumber,LocalDate validFrom,LocalDate validUntil,String documentUrl,boolean active){}

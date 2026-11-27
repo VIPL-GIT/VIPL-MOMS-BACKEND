@@ -1,0 +1,1 @@
+package com.tattvamedha.moms.hospital.entity.enums; public enum BedStatus { AVAILABLE, OCCUPIED, RESERVED, CLEANING, MAINTENANCE, INACTIVE }

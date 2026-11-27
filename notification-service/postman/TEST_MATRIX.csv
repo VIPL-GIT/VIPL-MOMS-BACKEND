@@ -1,0 +1,44 @@
+Folder,Test case,Method,Endpoint
+00 - Service and security,Module info,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/module-info
+00 - Service and security,Module info - no token,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/module-info
+00A - Auth Service to Notification Service,Create registration OTP without token,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+00A - Auth Service to Notification Service,Create registration OTP with Auth Service JWT,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+00A - Auth Service to Notification Service,Create OTP with malformed bearer token,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Registration OTP - SMS,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Registration OTP - Email,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Registration OTP - WhatsApp,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Login OTP - Email,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,First login OTP - SMS,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Password reset OTP - WhatsApp,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Contact verification OTP - Email,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+01 - OTP notifications,Contact verification OTP - SMS,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+02 - Healthcare notifications,Appointment confirmed - all channels,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+02 - Healthcare notifications,Appointment reminder - scheduled,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+02 - Healthcare notifications,Lab report ready,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+02 - Healthcare notifications,Payment receipt,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+02 - Healthcare notifications,Emergency alert,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+03 - Query retry cancel and attempts,Get captured notification,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}
+03 - Query retry cancel and attempts,Search notifications,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?page=0&size=20
+03 - Query retry cancel and attempts,Search by type,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?type=REGISTRATION_OTP&page=0&size=20
+03 - Query retry cancel and attempts,Get delivery attempts,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/deliveries/{{deliveryId}}/attempts
+03 - Query retry cancel and attempts,Cancel captured notification,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/cancel
+03 - Query retry cancel and attempts,Retry notification without failures,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/retry
+04 - Templates,List seeded templates,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/templates?code=AUTH_REGISTRATION_OTP&channel=EMAIL
+04 - Templates,Create hospital EMAIL template,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/templates
+04 - Templates,Create EMAIL template without subject,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/templates
+04 - Templates,Create WhatsApp provider template,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/templates
+05 - Preferences,Get my preferences,GET,{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me
+05 - Preferences,Disable appointment email,PUT,{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me
+05 - Preferences,Configure WhatsApp quiet hours,PUT,{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me
+05 - Preferences,Invalid timezone,PUT,{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me
+05 - Preferences,Only one quiet-hour value,PUT,{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me
+06 - Provider webhooks,Provider delivered callback,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/SMS/mock-sms/status
+06 - Provider webhooks,Provider read callback,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/WHATSAPP/mock-whatsapp/status
+06 - Provider webhooks,Wrong webhook token,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/SMS/mock-sms/status
+07 - Negative validation,Invalid email,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Invalid SMS mobile,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Missing OTP variable,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Unsupported channel PUSH,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Empty recipient list,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Preference bypass without authority,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications
+07 - Negative validation,Unknown template code,POST,{{apiGatewayBaseUrl}}/api/notifications/v1/notifications

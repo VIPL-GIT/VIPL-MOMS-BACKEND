@@ -1,0 +1,2772 @@
+{
+  "info": {
+    "_postman_id": "4155d102-3e02-4d1a-a626-83f1d2d1b516",
+    "name": "MOMS Notification Service \u2014 API Gateway Only v6",
+    "description": "Positive and negative API tests for the updated MOMS Notification Service.\n\nV4 adds IN_APP creation, user-owned inbox operations, unread/read/archive flows, preference checks and hospital/platform-scoped operational queries.\n\nv5 compatibility: Auth Service derives first-login state automatically and continues to call FIRST_LOGIN_OTP templates.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Service and security",
+      "item": [
+        {
+          "name": "Module info",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/module-info",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "module-info"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Module info - no token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/module-info",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "module-info"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Public module info returns 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "00A - Auth Service to Notification Service",
+      "item": [
+        {
+          "name": "Create registration OTP without token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"no-token-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_REGISTRATION_OTP\",\n  \"locale\": \"en-IN\",\n  \"commonVariables\": {\n    \"otp\": \"123456\",\n    \"expiresInMinutes\": 5\n  },\n  \"metadata\": {\n    \"sourceService\": \"auth-service\"\n  },\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"channel\": \"EMAIL\",\n      \"destination\": \"consumer@example.com\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing token rejected', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create registration OTP with Auth Service JWT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{serviceAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications"
+              ]
+            },
+            "description": "Requires a service JWT with notification.send and notification.preference.bypass authorities.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"auth-service-{{$guid}}\",\n  \"externalReference\": \"{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_REGISTRATION_OTP\",\n  \"locale\": \"en-IN\",\n  \"commonVariables\": {\n    \"otp\": \"123456\",\n    \"expiresInMinutes\": 5,\n    \"validitySeconds\": 300\n  },\n  \"metadata\": {\n    \"sourceService\": \"auth-service\",\n    \"otpPurpose\": \"HEALTHCARE_CONSUMER_REGISTRATION\"\n  },\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"channel\": \"EMAIL\",\n      \"destination\": \"consumer@example.com\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Service request accepted when token is valid', () => pm.expect([202,401]).to.include(pm.response.code));",
+                  "if (pm.response.code === 401) console.log('Set serviceAccessToken to a short-lived JWT issued by Auth Service');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create OTP with malformed bearer token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid.jwt.token"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"bad-token-{{$guid}}\",\n  \"type\": \"LOGIN_OTP\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_LOGIN_OTP\",\n  \"locale\": \"en-IN\",\n  \"commonVariables\": {\n    \"otp\": \"123456\",\n    \"expiresInMinutes\": 5\n  },\n  \"metadata\": {},\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"channel\": \"SMS\",\n      \"destination\": \"+919876543210\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Malformed token rejected', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - OTP notifications",
+      "item": [
+        {
+          "name": "Registration OTP - SMS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"registration-sms-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"firstName\": \"Rahul\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"SMS\",\n      \"destination\": \"{{consumerMobile}}\",\n      \"locale\": \"en-IN\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });",
+                  "var data = pm.response.json();",
+                  "if (data.id) pm.environment.set('notificationId', data.id);",
+                  "if (data.deliveries && data.deliveries.length) {",
+                  "  pm.environment.set('deliveryId', data.deliveries[0].id);",
+                  "  if (data.deliveries[0].providerMessageId) pm.environment.set('providerMessageId', data.deliveries[0].providerMessageId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registration OTP - Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"registration-email-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"firstName\": \"Rahul\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\",\n      \"locale\": \"en-IN\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });",
+                  "var data = pm.response.json();",
+                  "if (data.id) pm.environment.set('notificationId', data.id);",
+                  "if (data.deliveries && data.deliveries.length) {",
+                  "  pm.environment.set('deliveryId', data.deliveries[0].id);",
+                  "  if (data.deliveries[0].providerMessageId) pm.environment.set('providerMessageId', data.deliveries[0].providerMessageId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registration OTP - WhatsApp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"registration-wa-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"firstName\": \"Rahul\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"WHATSAPP\",\n      \"destination\": \"{{whatsappMobile}}\",\n      \"locale\": \"en-IN\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });",
+                  "var data = pm.response.json();",
+                  "if (data.id) pm.environment.set('notificationId', data.id);",
+                  "if (data.deliveries && data.deliveries.length) {",
+                  "  pm.environment.set('deliveryId', data.deliveries[0].id);",
+                  "  if (data.deliveries[0].providerMessageId) pm.environment.set('providerMessageId', data.deliveries[0].providerMessageId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login OTP - Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"login-email-{{$guid}}\",\n  \"type\": \"LOGIN_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"334455\",\n    \"expiresInMinutes\": 5\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "First login OTP - SMS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"first-login-{{$guid}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"FIRST_LOGIN_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"778899\",\n    \"expiresInMinutes\": 10,\n    \"firstName\": \"Anita\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"SMS\",\n      \"destination\": \"{{consumerMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Password reset OTP - WhatsApp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"password-reset-{{$guid}}\",\n  \"type\": \"PASSWORD_RESET_OTP\",\n  \"priority\": \"HIGH\",\n  \"commonVariables\": {\n    \"otp\": \"112233\",\n    \"expiresInMinutes\": 5\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"WHATSAPP\",\n      \"destination\": \"{{whatsappMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact verification OTP - Email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () { pm.response.to.have.status(202); });",
+                  "let body = pm.response.json();",
+                  "pm.test(\"Contact verification notification accepted\", function () { pm.expect(body.status).to.exist; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authServiceJwt}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"postman-contact-email-{{$timestamp}}\",\n  \"tenantId\": null,\n  \"hospitalId\": null,\n  \"externalReference\": \"contact-verification-postman\",\n  \"type\": \"CONTACT_VERIFICATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_CONTACT_VERIFICATION_OTP\",\n  \"locale\": \"en-IN\",\n  \"scheduledAt\": null,\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"validitySeconds\": 300\n  },\n  \"metadata\": {\n    \"sourceService\": \"auth-service\",\n    \"otpPurpose\": \"EMAIL_VERIFICATION\"\n  },\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"contact.verify@example.com\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": "Auth Service alternate-contact verification OTP."
+          },
+          "response": []
+        },
+        {
+          "name": "Contact verification OTP - SMS",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () { pm.response.to.have.status(202); });",
+                  "let body = pm.response.json();",
+                  "pm.test(\"Contact verification notification accepted\", function () { pm.expect(body.status).to.exist; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authServiceJwt}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"postman-contact-sms-{{$timestamp}}\",\n  \"tenantId\": null,\n  \"hospitalId\": null,\n  \"externalReference\": \"contact-verification-postman\",\n  \"type\": \"CONTACT_VERIFICATION_OTP\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_CONTACT_VERIFICATION_OTP\",\n  \"locale\": \"en-IN\",\n  \"scheduledAt\": null,\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"validitySeconds\": 300\n  },\n  \"metadata\": {\n    \"sourceService\": \"auth-service\",\n    \"otpPurpose\": \"SMS_VERIFICATION\"\n  },\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"SMS\",\n      \"destination\": \"+919876543211\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": "Auth Service alternate-contact verification OTP."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Healthcare notifications",
+      "item": [
+        {
+          "name": "Appointment confirmed - all channels",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"appointment-confirmed-{{$guid}}\",\n  \"tenantId\": \"{{tenantId}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"externalReference\": \"APT-2026-1001\",\n  \"type\": \"APPOINTMENT_CONFIRMED\",\n  \"priority\": \"NORMAL\",\n  \"commonVariables\": {\n    \"doctorName\": \"Meera Rao\",\n    \"appointmentDate\": \"08-Aug-2026\",\n    \"appointmentTime\": \"10:30 AM\",\n    \"appointmentNumber\": \"APT-2026-1001\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"SMS\",\n      \"destination\": \"{{consumerMobile}}\"\n    },\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    },\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"WHATSAPP\",\n      \"destination\": \"{{whatsappMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });",
+                  "var data = pm.response.json();",
+                  "if (data.id) pm.environment.set('notificationId', data.id);",
+                  "if (data.deliveries && data.deliveries.length) {",
+                  "  pm.environment.set('deliveryId', data.deliveries[0].id);",
+                  "  if (data.deliveries[0].providerMessageId) pm.environment.set('providerMessageId', data.deliveries[0].providerMessageId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Appointment reminder - scheduled",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"appointment-reminder-{{$guid}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"APPOINTMENT_REMINDER\",\n  \"priority\": \"NORMAL\",\n  \"scheduledAt\": \"2026-12-31T09:00:00Z\",\n  \"commonVariables\": {\n    \"doctorName\": \"Meera Rao\",\n    \"appointmentDate\": \"01-Jan-2027\",\n    \"appointmentTime\": \"09:30 AM\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lab report ready",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"lab-report-{{$guid}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"LAB_REPORT_READY\",\n  \"priority\": \"NORMAL\",\n  \"commonVariables\": {\n    \"testName\": \"Complete Blood Count\",\n    \"reportNumber\": \"LAB-9001\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"WHATSAPP\",\n      \"destination\": \"{{whatsappMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payment receipt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"receipt-{{$guid}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"PAYMENT_RECEIPT\",\n  \"priority\": \"NORMAL\",\n  \"commonVariables\": {\n    \"amount\": \"INR 1,250\",\n    \"receiptNumber\": \"RCT-1001\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Emergency alert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"emergency-{{$guid}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"EMERGENCY_ALERT\",\n  \"priority\": \"CRITICAL\",\n  \"commonVariables\": {\n    \"message\": \"Code Blue in ICU\",\n    \"location\": \"ICU Floor 2\",\n    \"contactNumber\": \"+914012345678\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"SMS\",\n      \"destination\": \"{{consumerMobile}}\"\n    },\n    {\n      \"channel\": \"WHATSAPP\",\n      \"destination\": \"{{whatsappMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Query retry cancel and attempts",
+      "item": [
+        {
+          "name": "Get captured notification",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications",
+                "{{notificationId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });",
+                  "var data = pm.response.json();",
+                  "if (data.id) pm.environment.set('notificationId', data.id);",
+                  "if (data.deliveries && data.deliveries.length) {",
+                  "  pm.environment.set('deliveryId', data.deliveries[0].id);",
+                  "  if (data.deliveries[0].providerMessageId) pm.environment.set('providerMessageId', data.deliveries[0].providerMessageId);",
+                  "}",
+                  "var current = pm.response.json();",
+                  "if (current.deliveries) current.deliveries.forEach(function(d) {",
+                  "  if (d.providerMessageId) pm.environment.set(d.channel.toLowerCase() + 'ProviderMessageId', d.providerMessageId);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?page=0&size=20",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search by type",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?type=REGISTRATION_OTP&page=0&size=20",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "REGISTRATION_OTP"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get delivery attempts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/deliveries/{{deliveryId}}/attempts",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "deliveries",
+                "{{deliveryId}}",
+                "attempts"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel captured notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/cancel",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications",
+                "{{notificationId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Retry notification without failures",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/retry",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications",
+                "{{notificationId}}",
+                "retry"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Templates",
+      "item": [
+        {
+          "name": "List seeded templates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/templates?code=AUTH_REGISTRATION_OTP&channel=EMAIL",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "templates"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "AUTH_REGISTRATION_OTP"
+                },
+                {
+                  "key": "channel",
+                  "value": "EMAIL"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create hospital EMAIL template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/templates",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantId\": \"{{tenantId}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"code\": \"GENERAL\",\n  \"type\": \"GENERAL\",\n  \"channel\": \"EMAIL\",\n  \"locale\": \"en-IN\",\n  \"subjectTemplate\": \"Message from {{hospitalName}}\",\n  \"bodyTemplate\": \"<p>{{message}}</p>\",\n  \"contentType\": \"HTML\",\n  \"providerTemplateId\": null,\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create EMAIL template without subject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/templates",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"INVALID_EMAIL\",\n  \"type\": \"GENERAL\",\n  \"channel\": \"EMAIL\",\n  \"locale\": \"en-IN\",\n  \"subjectTemplate\": \"\",\n  \"bodyTemplate\": \"<p>{{message}}</p>\",\n  \"contentType\": \"HTML\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create WhatsApp provider template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/templates",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "templates"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"CUSTOM_WHATSAPP\",\n  \"type\": \"GENERAL\",\n  \"channel\": \"WHATSAPP\",\n  \"locale\": \"en-IN\",\n  \"bodyTemplate\": \"{{message}}\",\n  \"contentType\": \"TEXT\",\n  \"providerTemplateId\": \"custom_whatsapp_v1\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Preferences",
+      "item": [
+        {
+          "name": "Get my preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "preferences",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Disable appointment email",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "preferences",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantId\": \"{{tenantId}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"APPOINTMENT_REMINDER\",\n  \"channel\": \"EMAIL\",\n  \"enabled\": false,\n  \"quietHoursStart\": null,\n  \"quietHoursEnd\": null,\n  \"timezone\": \"Asia/Kolkata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Configure WhatsApp quiet hours",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "preferences",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": null,\n  \"channel\": \"WHATSAPP\",\n  \"enabled\": true,\n  \"quietHoursStart\": \"22:00:00\",\n  \"quietHoursEnd\": \"07:00:00\",\n  \"timezone\": \"Asia/Kolkata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid timezone",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "preferences",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"GENERAL\",\n  \"channel\": \"EMAIL\",\n  \"enabled\": true,\n  \"timezone\": \"Invalid/Zone\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Only one quiet-hour value",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "preferences",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"GENERAL\",\n  \"channel\": \"SMS\",\n  \"enabled\": true,\n  \"quietHoursStart\": \"22:00:00\",\n  \"quietHoursEnd\": null,\n  \"timezone\": \"Asia/Kolkata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Provider webhooks",
+      "item": [
+        {
+          "name": "Provider delivered callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Provider-Webhook-Token",
+                "value": "{{webhookToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/SMS/mock-sms/status",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "provider-webhooks",
+                "SMS",
+                "mock-sms",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerMessageId\": \"{{smsProviderMessageId}}\",\n  \"status\": \"DELIVERED\",\n  \"occurredAt\": \"2026-08-05T12:00:00Z\",\n  \"metadata\": {\n    \"providerEvent\": \"delivered\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Provider read callback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Provider-Webhook-Token",
+                "value": "{{webhookToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/WHATSAPP/mock-whatsapp/status",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "provider-webhooks",
+                "WHATSAPP",
+                "mock-whatsapp",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerMessageId\": \"{{whatsappProviderMessageId}}\",\n  \"status\": \"READ\",\n  \"occurredAt\": \"2026-08-05T12:01:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong webhook token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Provider-Webhook-Token",
+                "value": "wrong-token",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/provider-webhooks/SMS/mock-sms/status",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "provider-webhooks",
+                "SMS",
+                "mock-sms",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"providerMessageId\": \"{{providerMessageId}}\",\n  \"status\": \"DELIVERED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 - Negative validation",
+      "item": [
+        {
+          "name": "Invalid email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"invalid-email-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"commonVariables\": {\n    \"otp\": \"482916\",\n    \"expiresInMinutes\": 5,\n    \"firstName\": \"Rahul\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"EMAIL\",\n      \"destination\": \"not-an-email\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid SMS mobile",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"invalid-sms-{{$guid}}\",\n  \"type\": \"LOGIN_OTP\",\n  \"commonVariables\": {\n    \"otp\": \"123456\",\n    \"expiresInMinutes\": 5\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"SMS\",\n      \"destination\": \"123\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Missing OTP variable",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"missing-variable-{{$guid}}\",\n  \"type\": \"REGISTRATION_OTP\",\n  \"commonVariables\": {\n    \"expiresInMinutes\": 5,\n    \"firstName\": \"Rahul\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unsupported channel PUSH",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"wrong-channel-{{$guid}}\",\n  \"type\": \"GENERAL\",\n  \"commonVariables\": {\n    \"message\": \"test\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"PUSH\",\n      \"destination\": \"device\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty recipient list",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"empty-recipient-{{$guid}}\",\n  \"type\": \"GENERAL\",\n  \"commonVariables\": {\n    \"message\": \"test\"\n  },\n  \"recipients\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preference bypass without authority",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"bypass-{{$guid}}\",\n  \"type\": \"GENERAL\",\n  \"bypassPreferences\": true,\n  \"commonVariables\": {\n    \"message\": \"test\"\n  },\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"EMAIL\",\n      \"destination\": \"{{consumerEmail}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown template code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "v1",
+                "notifications"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"unknown-template-{{$guid}}\",\n  \"type\": \"GENERAL\",\n  \"templateCode\": \"DOES_NOT_EXIST\",\n  \"commonVariables\": {\n    \"message\": \"test\"\n  },\n  \"recipients\": [\n    {\n      \"channel\": \"SMS\",\n      \"destination\": \"{{consumerMobile}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('Correlation ID returned', function () { pm.expect(pm.response.headers.get('X-Correlation-Id')).to.exist; });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 - IN_APP user inbox",
+      "description": "Create an IN_APP delivery with a service/platform token, then read and update it only as the recipient JWT subject.",
+      "item": [
+        {
+          "name": "Create IN_APP security alert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{serviceAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idempotencyKey\": \"in-app-security-{{$guid}}\",\n  \"tenantId\": \"{{tenantId}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"externalReference\": \"AUTH-SECURITY-{{$guid}}\",\n  \"type\": \"SECURITY_ALERT\",\n  \"priority\": \"HIGH\",\n  \"templateCode\": \"AUTH_SECURITY_ALERT_IN_APP\",\n  \"locale\": \"en-IN\",\n  \"scheduledAt\": null,\n  \"commonVariables\": {\n    \"message\": \"A security action was performed on your MOMS account.\"\n  },\n  \"metadata\": {\n    \"sourceService\": \"auth-service\"\n  },\n  \"bypassPreferences\": true,\n  \"recipients\": [\n    {\n      \"userId\": \"{{userId}}\",\n      \"channel\": \"IN_APP\",\n      \"destination\": \"{{userId}}\",\n      \"locale\": \"en-IN\",\n      \"variables\": {},\n      \"metadata\": {}\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "const b=pm.response.json(); pm.environment.set(\"inAppNotificationId\",b.id); if(b.deliveries&&b.deliveries.length){pm.environment.set(\"inAppDeliveryId\",b.deliveries[0].id);}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List my active inbox",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox?filter=ALL",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox?filter=ALL"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List my unread inbox",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox?filter=UNREAD",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox?filter=UNREAD"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get unread count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/unread-count",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/unread-count"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Open inbox notification and mark read",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Explicitly mark one notification read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}/read",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}/read"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark every inbox notification read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/read-all",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/read-all"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Archive one notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}/archive",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}/archive"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Archive all read notifications",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/archive-read",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/archive-read"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read my IN_APP notification preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update my optional IN_APP preference",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/preferences/me"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tenantId\": \"{{tenantId}}\",\n  \"hospitalId\": \"{{hospitalId}}\",\n  \"type\": \"APPOINTMENT_REMINDER\",\n  \"channel\": \"IN_APP\",\n  \"enabled\": true,\n  \"quietHoursStart\": \"22:00:00\",\n  \"quietHoursEnd\": \"07:00:00\",\n  \"timezone\": \"Asia/Kolkata\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another user cannot read my delivery",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{otherUserAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/inbox/{{inAppDeliveryId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09 - Hospital and platform notification operations",
+      "description": "Hospital admins are constrained by hospitalId in the JWT. Platform admins can operate across hospitals. Retry/cancel/attempt APIs apply the same scope checks.",
+      "item": [
+        {
+          "name": "Hospital admin searches own hospital notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{hospitalAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?hospitalId={{hospitalId}}&page=0&size=20",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?hospitalId={{hospitalId}}&page=0&size=20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hospital admin cross-hospital search is rejected",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{hospitalAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?hospitalId={{otherHospitalId}}&page=0&size=20",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?hospitalId={{otherHospitalId}}&page=0&size=20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hospital admin reads own-hospital notification",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{hospitalAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hospital admin retries eligible hospital notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{hospitalAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/retry",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/retry"
+              ]
+            },
+            "description": "Use a notification with at least one FAILED delivery."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platform admin searches all notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{platformAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?page=0&size=20",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications?page=0&size=20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platform admin reads delivery attempts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{platformAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/deliveries/{{deliveryId}}/attempts",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/deliveries/{{deliveryId}}/attempts"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Platform admin cancels queued notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{platformAdminAccessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/cancel",
+              "host": [
+                "{{apiGatewayBaseUrl}}/api/notifications/v1/notifications/{{notificationId}}/cancel"
+              ]
+            },
+            "description": "Use a QUEUED notification."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

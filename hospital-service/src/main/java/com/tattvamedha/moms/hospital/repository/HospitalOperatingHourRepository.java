@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.repository;import com.tattvamedha.moms.hospital.entity.HospitalOperatingHour;import org.springframework.data.jpa.repository.JpaRepository;import java.time.DayOfWeek;import java.util.*;
+public interface HospitalOperatingHourRepository extends JpaRepository<HospitalOperatingHour,UUID>{List<HospitalOperatingHour> findAllByHospitalIdOrderByDayOfWeekAsc(UUID id);Optional<HospitalOperatingHour> findByHospitalIdAndDayOfWeek(UUID id,DayOfWeek day);}

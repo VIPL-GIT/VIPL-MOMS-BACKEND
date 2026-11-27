@@ -1,0 +1,79 @@
+Folder,Test case,Method,Endpoint
+00 - Health and configuration,Health check,GET,{{baseUrl}}/actuator/health
+00 - Health and configuration,Protected profile without token,GET,{{baseUrl}}/api/v1/profile/me
+00A - Notification Service integration,Notification Service module info,GET,{{notificationBaseUrl}}/api/notifications/v1/module-info
+00A - Notification Service integration,Consumer registration OTP through Email,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/request
+00A - Notification Service integration,Invalid Email with EMAIL channel,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/request
+00A - Notification Service integration,Email used with SMS channel,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/request
+01 - Platform admin bootstrap first login,Admin request OTP,POST,{{baseUrl}}/api/v1/auth/otp/request
+01 - Platform admin bootstrap first login,Admin verify wrong OTP,POST,{{baseUrl}}/api/v1/auth/otp/verify
+01 - Platform admin bootstrap first login,Admin verify OTP and receive setup token,POST,{{baseUrl}}/api/v1/auth/otp/verify
+01 - Platform admin bootstrap first login,Admin first setup password mismatch,POST,{{baseUrl}}/api/v1/auth/first-login/setup
+01 - Platform admin bootstrap first login,Admin complete first setup,POST,{{baseUrl}}/api/v1/auth/first-login/setup
+01 - Platform admin bootstrap first login,Admin profile,GET,{{baseUrl}}/api/v1/profile/me
+02 - Healthcare user consumer public registration,Request consumer registration OTP - SMS,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/request
+02 - Healthcare user consumer public registration,Registration OTP wrong,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/verify
+02 - Healthcare user consumer public registration,Registration OTP invalid challenge UUID,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/verify
+02 - Healthcare user consumer public registration,Verify registration OTP,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/verify
+02 - Healthcare user consumer public registration,Complete registration without terms,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/complete
+02 - Healthcare user consumer public registration,Complete SMS registration without required alternate email,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/complete
+02 - Healthcare user consumer public registration,Complete consumer registration,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/complete
+02 - Healthcare user consumer public registration,Reuse registration token,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/complete
+02 - Healthcare user consumer public registration,Duplicate consumer registration contact,POST,{{baseUrl}}/api/v1/public/healthcare-consumers/registration/otp/request
+02 - Healthcare user consumer public registration,Staff public self-registration is blocked,POST,{{baseUrl}}/api/v1/admin/staff-users
+03A - Alternate contact verification and verified-identifier enforcement,Unverified email OTP login is rejected,POST,{{baseUrl}}/api/v1/auth/otp/request
+03A - Alternate contact verification and verified-identifier enforcement,Unverified email password login is rejected,POST,{{baseUrl}}/api/v1/auth/password/login
+03A - Alternate contact verification and verified-identifier enforcement,Request alternate email verification OTP,POST,{{baseUrl}}/api/v1/profile/contact-verifications/request
+03A - Alternate contact verification and verified-identifier enforcement,Verify alternate email with wrong OTP,POST,{{baseUrl}}/api/v1/profile/contact-verifications/verify
+03A - Alternate contact verification and verified-identifier enforcement,Verify alternate email,POST,{{baseUrl}}/api/v1/profile/contact-verifications/verify
+03A - Alternate contact verification and verified-identifier enforcement,Profile shows both contacts verified,GET,{{baseUrl}}/api/v1/profile/me
+03A - Alternate contact verification and verified-identifier enforcement,Verified email OTP login request succeeds,POST,{{baseUrl}}/api/v1/auth/otp/request
+03A - Alternate contact verification and verified-identifier enforcement,Username can explicitly select verified email,POST,{{baseUrl}}/api/v1/auth/otp/request
+05 - Consumer password reset and token lifecycle,Password reset OTP request,POST,{{baseUrl}}/api/v1/auth/password-reset/otp/request
+05 - Consumer password reset and token lifecycle,Password reset wrong OTP,POST,{{baseUrl}}/api/v1/auth/password-reset/otp/verify
+05 - Consumer password reset and token lifecycle,Verify password reset OTP,POST,{{baseUrl}}/api/v1/auth/password-reset/otp/verify
+05 - Consumer password reset and token lifecycle,Password reset mismatch,POST,{{baseUrl}}/api/v1/auth/password-reset/complete
+05 - Consumer password reset and token lifecycle,Password reset reuses current password,POST,{{baseUrl}}/api/v1/auth/password-reset/complete
+05 - Consumer password reset and token lifecycle,Request password reset OTP again,POST,{{baseUrl}}/api/v1/auth/password-reset/otp/request
+05 - Consumer password reset and token lifecycle,Verify second password reset OTP,POST,{{baseUrl}}/api/v1/auth/password-reset/otp/verify
+05 - Consumer password reset and token lifecycle,Complete password reset,POST,{{baseUrl}}/api/v1/auth/password-reset/complete
+05 - Consumer password reset and token lifecycle,Old password fails,POST,{{baseUrl}}/api/v1/auth/password/login
+05 - Consumer password reset and token lifecycle,New password succeeds,POST,{{baseUrl}}/api/v1/auth/password/login
+05 - Consumer password reset and token lifecycle,Refresh token success,POST,{{baseUrl}}/api/v1/auth/token/refresh
+05 - Consumer password reset and token lifecycle,Reuse rotated refresh token detected,POST,{{baseUrl}}/api/v1/auth/token/refresh
+05 - Consumer password reset and token lifecycle,Logout rotated session,POST,{{baseUrl}}/api/v1/auth/logout
+05 - Consumer password reset and token lifecycle,Refresh after logout fails,POST,{{baseUrl}}/api/v1/auth/token/refresh
+06 - Admin-created staff and network/device enforcement,Create staff without admin token,POST,{{baseUrl}}/api/v1/admin/staff-users
+06 - Admin-created staff and network/device enforcement,Reject staff invalid role,POST,{{baseUrl}}/api/v1/admin/staff-users
+06 - Admin-created staff and network/device enforcement,Create staff account,POST,{{baseUrl}}/api/v1/admin/staff-users
+06 - Admin-created staff and network/device enforcement,Staff OTP denied without approved network or device,POST,{{baseUrl}}/api/v1/auth/otp/request
+06 - Admin-created staff and network/device enforcement,Admin registers staff device,POST,{{baseUrl}}/api/v1/access-security/registered-devices
+06 - Admin-created staff and network/device enforcement,Staff OTP with wrong device denied,POST,{{baseUrl}}/api/v1/auth/otp/request
+06 - Admin-created staff and network/device enforcement,Staff OTP with approved device,POST,{{baseUrl}}/api/v1/auth/otp/request
+06 - Admin-created staff and network/device enforcement,Staff verify first OTP with approved device,POST,{{baseUrl}}/api/v1/auth/otp/verify
+06 - Admin-created staff and network/device enforcement,Staff setup without approved device denied,POST,{{baseUrl}}/api/v1/auth/first-login/setup
+06 - Admin-created staff and network/device enforcement,Staff complete first setup on approved device,POST,{{baseUrl}}/api/v1/auth/first-login/setup
+06 - Admin-created staff and network/device enforcement,Staff password login without device denied,POST,{{baseUrl}}/api/v1/auth/password/login
+06 - Admin-created staff and network/device enforcement,Staff password login approved device,POST,{{baseUrl}}/api/v1/auth/password/login
+06 - Admin-created staff and network/device enforcement,Staff protected profile without device denied,GET,{{baseUrl}}/api/v1/profile/me
+06 - Admin-created staff and network/device enforcement,Staff protected profile with device,GET,{{baseUrl}}/api/v1/profile/me
+06 - Admin-created staff and network/device enforcement,Admin creates allowed localhost network,POST,{{baseUrl}}/api/v1/access-security/allowed-networks
+06 - Admin-created staff and network/device enforcement,Admin changes staff policy to network or device,PUT,{{baseUrl}}/api/v1/access-security/users/{{staffUserId}}/policy
+07 - RBAC and administration negative cases,List roles as admin,GET,{{baseUrl}}/api/v1/rbac/roles
+07 - RBAC and administration negative cases,List permissions as admin,GET,{{baseUrl}}/api/v1/rbac/permissions
+07 - RBAC and administration negative cases,Create role blank code,POST,{{baseUrl}}/api/v1/rbac/roles
+07 - RBAC and administration negative cases,Create custom role,POST,{{baseUrl}}/api/v1/rbac/roles
+07 - RBAC and administration negative cases,Create duplicate custom role,POST,{{baseUrl}}/api/v1/rbac/roles
+07 - RBAC and administration negative cases,Create custom permission,POST,{{baseUrl}}/api/v1/rbac/permissions
+07 - RBAC and administration negative cases,Assign permission to role,PUT,{{baseUrl}}/api/v1/rbac/roles/{{customRoleId}}/permissions/{{customPermissionId}}
+07 - RBAC and administration negative cases,Consumer cannot create staff,POST,{{baseUrl}}/api/v1/admin/staff-users
+Prime admin,Fresh DB startup,One prime admin created from environment and PLATFORM_ADMIN assigned,Startup/DB
+Prime admin,Second startup,Existing prime retained; no duplicate created,Startup/DB
+Prime admin,Password login by username/email/mobile,200 for all verified identifiers,POST /api/v1/auth/password/login
+Registration,SMS verified completion,Mobile auto-retained; alternate email required and unverified,Registration complete
+Registration,EMAIL verified completion,Email auto-retained; alternate mobile required and unverified,Registration complete
+Authentication,Username OTP selection,"Verified SMS first, otherwise verified EMAIL",POST /api/v1/auth/otp/request
+Contact verification,Verify alternate contact,Flag and verified timestamp updated,Profile verification endpoints
+Automatic first-login,OTP request detects first login from DB,POST,/api/v1/auth/otp/request,202,firstLoginSetupRequired=true; otpPurpose=FIRST_LOGIN_SETUP
+Automatic first-login,Password before setup gives route,POST,/api/v1/auth/password/login,409,FIRST_LOGIN_SETUP_REQUIRED; nextStep=REQUEST_FIRST_LOGIN_OTP
+Automatic first-login,Normal configured OTP login,POST,/api/v1/auth/otp/request,202,firstLoginSetupRequired=false; otpPurpose=LOGIN

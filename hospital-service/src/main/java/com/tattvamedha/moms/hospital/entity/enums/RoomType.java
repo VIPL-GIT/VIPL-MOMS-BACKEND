@@ -1,0 +1,1 @@
+package com.tattvamedha.moms.hospital.entity.enums; public enum RoomType { CONSULTATION, GENERAL_WARD, PRIVATE, SEMI_PRIVATE, ICU, NICU, PICU, OT, LAB, RADIOLOGY, PHARMACY, EMERGENCY, ADMINISTRATION, OTHER }

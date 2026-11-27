@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.repository;import com.tattvamedha.moms.hospital.entity.HospitalContact;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
+public interface HospitalContactRepository extends JpaRepository<HospitalContact,UUID>{List<HospitalContact> findAllByHospitalIdOrderByPrimaryContactDescCreatedAtAsc(UUID id);}

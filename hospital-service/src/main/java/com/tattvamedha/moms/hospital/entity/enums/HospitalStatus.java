@@ -1,0 +1,1 @@
+package com.tattvamedha.moms.hospital.entity.enums; public enum HospitalStatus { DRAFT, PENDING_APPROVAL, ACTIVE, SUSPENDED, CLOSED, ARCHIVED }

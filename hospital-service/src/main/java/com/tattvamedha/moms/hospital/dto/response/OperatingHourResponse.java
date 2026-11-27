@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.time.*;import java.util.UUID;
+public record OperatingHourResponse(UUID id,DayOfWeek dayOfWeek,LocalTime opensAt,LocalTime closesAt,boolean open24Hours,boolean closed){}

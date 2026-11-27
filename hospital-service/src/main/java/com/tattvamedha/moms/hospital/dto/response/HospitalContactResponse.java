@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.util.UUID;
+public record HospitalContactResponse(UUID id,String contactType,String contactName,String designation,String email,String mobile,String alternateMobile,boolean primaryContact,boolean active){}

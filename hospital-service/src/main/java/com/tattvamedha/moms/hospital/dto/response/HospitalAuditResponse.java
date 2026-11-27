@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.time.Instant;import java.util.UUID;
+public record HospitalAuditResponse(UUID id,UUID actorId,String action,String entityType,UUID entityId,String description,String correlationId,Instant createdAt){}

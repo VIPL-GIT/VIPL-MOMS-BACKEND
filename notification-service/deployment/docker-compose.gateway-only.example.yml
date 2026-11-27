@@ -1,0 +1,35 @@
+services:
+  api-gateway:
+    image: moms/api-gateway:0.1.0
+    ports:
+      - "8080:8080"
+    networks: [moms-private]
+
+  auth-service:
+    image: moms/auth-service:0.1.0
+    expose:
+      - "8081"
+    networks: [moms-private]
+
+  notification-service:
+    image: moms/notification-service:0.1.0
+    expose:
+      - "8098"
+    environment:
+      SPRING_PROFILES_ACTIVE: production
+      SERVER_PORT: 8098
+      EUREKA_URL: http://eureka-server:8761/eureka/
+    networks: [moms-private]
+
+  eureka-server:
+    image: moms/eureka-server:0.1.0
+    expose:
+      - "8761"
+    networks: [moms-private]
+
+networks:
+  moms-private:
+    internal: false
+
+# Important: auth-service, notification-service, and eureka-server intentionally
+# have no `ports` mappings. Only api-gateway is externally published.

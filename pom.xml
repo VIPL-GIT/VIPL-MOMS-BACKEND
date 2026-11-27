@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    IDE / build workspace for the MOMS microservices.
+
+    Open this "services" folder (or this pom.xml) in IntelliJ IDEA, Eclipse or VS Code to load every
+    microservice as a Maven module. Each service still inherits its versions and plugins from
+    ../pom.xml (the MOMS parent), so builds from here and from the MOMS root are identical.
+    Keep this module list in step with the <modules> section of ../pom.xml.
+
+    Command line, from this folder:  ..\mvnw.cmd -f pom.xml clean install -DskipTests
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.tattvamedha.moms</groupId>
+    <artifactId>moms-services-workspace</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>MOMS services workspace</name>
+
+    <modules>
+        <!-- Shared platform library (Maven builds it first because the services depend on it) -->
+        <module>moms-common-lib</module>
+        <module>eureka-server</module>
+        <module>api-gateway</module>
+        <module>auth-service</module>
+        <module>tenant-service</module>
+        <module>hospital-service</module>
+        <module>department-service</module>
+        <module>administration-service</module>
+        <module>notification-service</module>
+        <module>healthcare-consumer-service</module>
+        <module>healthcare-service-catalog-service</module>
+        <module>appointment-service</module>
+        <module>treatment-service</module>
+        <module>medicine-service</module>
+        <module>pharmacy-service</module>
+        <module>laboratory-service</module>
+        <module>radiology-service</module>
+        <module>admission-service</module>
+        <module>billing-service</module>
+        <module>records-service</module>
+        <module>inventory-service</module>
+        <module>reporting-service</module>
+        <module>audit-service</module>
+        <module>integration-service</module>
+    </modules>
+</project>

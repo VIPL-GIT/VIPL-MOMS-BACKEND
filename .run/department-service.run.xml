@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="department-service :8084" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" folderName="2. Platform">
+    <envs>
+      <env name="MOMS_ENVIRONMENT" value="local" />
+      <env name="EUREKA_URL" value="http://localhost:8761/eureka/" />
+    </envs>
+    <module name="department-service" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.tattvamedha.moms.department.DepartmentServiceApplication" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

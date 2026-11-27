@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="CompilerConfiguration">
+    <annotationProcessing>
+      <profile default="true" name="Default" enabled="true" />
+      <profile name="Maven default annotation processors profile" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <module name="hospital-service" />
+        <module name="department-service" />
+        <module name="tenant-service" />
+        <module name="administration-service" />
+        <module name="api-gateway" />
+        <module name="eureka-server" />
+        <module name="notification-service" />
+      </profile>
+      <profile name="Annotation profile for MOMS services workspace" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <processorPath useClasspath="false">
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar" />
+          <entry name="$MAVEN_REPOSITORY$/org/mapstruct/mapstruct-processor/1.6.3/mapstruct-processor-1.6.3.jar" />
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok-mapstruct-binding/0.2.0/lombok-mapstruct-binding-0.2.0.jar" />
+        </processorPath>
+        <module name="laboratory-service" />
+        <module name="pharmacy-service" />
+        <module name="appointment-service" />
+        <module name="audit-service" />
+        <module name="radiology-service" />
+        <module name="records-service" />
+        <module name="treatment-service" />
+        <module name="billing-service" />
+        <module name="healthcare-service-catalog-service" />
+        <module name="integration-service" />
+        <module name="inventory-service" />
+        <module name="medicine-service" />
+        <module name="reporting-service" />
+        <module name="admission-service" />
+        <module name="healthcare-consumer-service" />
+      </profile>
+      <profile name="Annotation profile for auth-service" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <processorPath useClasspath="false">
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar" />
+          <entry name="$MAVEN_REPOSITORY$/org/springframework/boot/spring-boot-configuration-processor/4.0.7/spring-boot-configuration-processor-4.0.7.jar" />
+        </processorPath>
+        <module name="auth-service" />
+      </profile>
+      <profile name="Annotation profile for moms-common-lib" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <processorPath useClasspath="false">
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar" />
+        </processorPath>
+        <module name="moms-common-lib" />
+      </profile>
+    </annotationProcessing>
+  </component>
+  <component name="JavacSettings">
+    <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="administration-service" options="-parameters" />
+      <module name="admission-service" options="-parameters" />
+      <module name="api-gateway" options="-parameters" />
+      <module name="appointment-service" options="-parameters" />
+      <module name="audit-service" options="-parameters" />
+      <module name="auth-service" options="-parameters" />
+      <module name="billing-service" options="-parameters" />
+      <module name="department-service" options="-parameters" />
+      <module name="eureka-server" options="-parameters" />
+      <module name="healthcare-consumer-service" options="-parameters" />
+      <module name="healthcare-service-catalog-service" options="-parameters" />
+      <module name="hospital-service" options="-parameters" />
+      <module name="integration-service" options="-parameters" />
+      <module name="inventory-service" options="-parameters" />
+      <module name="laboratory-service" options="-parameters" />
+      <module name="medicine-service" options="-parameters" />
+      <module name="moms-common-lib" options="-parameters" />
+      <module name="notification-service" options="-parameters" />
+      <module name="pharmacy-service" options="-parameters" />
+      <module name="radiology-service" options="-parameters" />
+      <module name="records-service" options="-parameters" />
+      <module name="reporting-service" options="-parameters" />
+      <module name="tenant-service" options="-parameters" />
+      <module name="treatment-service" options="-parameters" />
+    </option>
+  </component>
+</project>

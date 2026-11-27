@@ -1,0 +1,12 @@
+spring:
+  config:
+    activate:
+      on-profile: local
+
+moms:
+  notification:
+    mock-enabled: true
+
+logging:
+  level:
+    com.tattvamedha.moms.notification: DEBUG

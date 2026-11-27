@@ -1,0 +1,15 @@
+com\tattvamedha\moms\common\persistence\DeletionGuardTest.class
+com\tattvamedha\moms\common\config\MissingPrimitivesAutoConfigurationTest$Body.class
+com\tattvamedha\moms\common\exception\ProblemResponsesTest.class
+com\tattvamedha\moms\common\authz\HighRiskFallbackTest.class
+com\tattvamedha\moms\common\config\MissingPrimitivesAutoConfigurationTest.class
+com\tattvamedha\moms\common\history\HistoryPagingTest.class
+com\tattvamedha\moms\common\client\ActiveDepartmentLookupTest.class
+com\tattvamedha\moms\common\client\DownstreamErrorTranslationTest.class
+com\tattvamedha\moms\common\client\VisitLinkValidationTest.class
+com\tattvamedha\moms\common\config\JwtSecretGuardTest.class
+com\tattvamedha\moms\common\authz\EffectiveAccessCacheTest.class
+com\tattvamedha\moms\common\client\ServiceCircuitBreakersTest$MutableClock.class
+com\tattvamedha\moms\common\authz\AuthzContextHospitalTest.class
+com\tattvamedha\moms\common\client\ServiceCircuitBreakersTest.class
+com\tattvamedha\moms\common\authz\EffectiveAccessCacheTest$FakeAuth.class

@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="MOMS - core platform (8 services)" type="CompoundRunConfigurationType">
+    <toRun name="eureka-server :8761" type="SpringBootApplicationConfigurationType" />
+    <toRun name="api-gateway :8080" type="SpringBootApplicationConfigurationType" />
+    <toRun name="auth-service :8081" type="SpringBootApplicationConfigurationType" />
+    <toRun name="tenant-service :8082" type="SpringBootApplicationConfigurationType" />
+    <toRun name="hospital-service :8083" type="SpringBootApplicationConfigurationType" />
+    <toRun name="department-service :8084" type="SpringBootApplicationConfigurationType" />
+    <toRun name="administration-service :8085" type="SpringBootApplicationConfigurationType" />
+    <toRun name="notification-service :8098" type="SpringBootApplicationConfigurationType" />
+    <method v="2" />
+  </configuration>
+</component>

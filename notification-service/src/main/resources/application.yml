@@ -1,0 +1,110 @@
+server:
+  # Internal service port. Never publish it directly in production.
+  port: ${SERVER_PORT:8098}
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/notification_service}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:root}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:15}
+      minimum-idle: ${DB_POOL_MIN_IDLE:3}
+      connection-timeout: 30000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    default-schema: public
+    schemas: public
+    baseline-on-migrate: true
+    baseline-version: 1
+    baseline-description: existing-service-metadata
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    # Never commit the mail password: set MAIL_PASSWORD (IntelliJ run configuration or server env).
+    password: ${MAIL_PASSWORD:}
+    properties:
+      # Gmail: port 465 = implicit SSL (mail.smtp.ssl.enable=true). For port 587 set
+      # MAIL_SSL=false and MAIL_STARTTLS=true. Gmail needs an App Password, not the account password.
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.ssl.enable: ${MAIL_SSL:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    serviceUrl:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+moms:
+  security:
+    jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+    jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}
+  notification:
+    mock-enabled: ${NOTIFICATION_MOCK_ENABLED:false}
+    default-locale: ${NOTIFICATION_DEFAULT_LOCALE:en-IN}
+    dispatcher:
+      core-pool-size: ${NOTIFICATION_CORE_POOL_SIZE:4}
+      max-pool-size: ${NOTIFICATION_MAX_POOL_SIZE:12}
+      queue-capacity: ${NOTIFICATION_QUEUE_CAPACITY:500}
+      batch-size: ${NOTIFICATION_BATCH_SIZE:100}
+      poll-interval: ${NOTIFICATION_POLL_INTERVAL:5000}
+    retry:
+      max-attempts: ${NOTIFICATION_MAX_ATTEMPTS:4}
+      initial-delay: ${NOTIFICATION_RETRY_INITIAL_DELAY:30s}
+      max-delay: ${NOTIFICATION_RETRY_MAX_DELAY:30m}
+      multiplier: ${NOTIFICATION_RETRY_MULTIPLIER:2.0}
+    providers:
+      webhook-token: ${PROVIDER_WEBHOOK_TOKEN:change-me-in-production}
+      email:
+        enabled: ${EMAIL_PROVIDER_ENABLED:true}
+        # Gmail only sends as the authenticated account (or a verified alias).
+        from: ${MAIL_FROM:${spring.mail.username}}
+        from-name: ${MAIL_FROM_NAME:MOMS Healthcare}
+      sms:
+        enabled: ${SMS_PROVIDER_ENABLED:false}
+        name: ${SMS_PROVIDER_NAME:generic-sms}
+        endpoint: ${SMS_PROVIDER_ENDPOINT:}
+        api-key: ${SMS_PROVIDER_API_KEY:}
+        sender-id: ${SMS_SENDER_ID:MOMS}
+      whatsapp:
+        enabled: ${WHATSAPP_PROVIDER_ENABLED:false}
+        name: ${WHATSAPP_PROVIDER_NAME:generic-whatsapp}
+        endpoint: ${WHATSAPP_PROVIDER_ENDPOINT:}
+        api-key: ${WHATSAPP_PROVIDER_API_KEY:}
+        sender-id: ${WHATSAPP_SENDER_ID:MOMS}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,flyway
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}

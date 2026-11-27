@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import com.tattvamedha.moms.hospital.entity.enums.ServiceLocationType;import java.util.UUID;
+public record ServiceLocationResponse(UUID id,UUID roomId,UUID departmentId,String code,String name,ServiceLocationType type,String description,boolean active){}

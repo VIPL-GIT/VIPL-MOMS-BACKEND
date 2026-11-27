@@ -1,0 +1,13 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="inventory-service :8097" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" folderName="4. Operations">
+    <envs>
+      <env name="MOMS_ENVIRONMENT" value="local" />
+      <env name="EUREKA_URL" value="http://localhost:8761/eureka/" />
+    </envs>
+    <module name="inventory-service" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.tattvamedha.moms.inventory.InventoryServiceApplication" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

@@ -1,0 +1,12 @@
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\ApiGatewayApplication.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\config\GatewaySecurityConfig.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\config\GatewaySecurityProperties.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\config\JwtSecretGuard.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\config\RateLimitConfig.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\exception\GatewayErrorResponseWriter.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\exception\GatewayUnhandledExceptionHandler.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\filter\GatewayRequestLoggingFilter.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\filter\SessionRevocationFilter.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\security\GatewayAccessDeniedHandler.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\security\GatewayAuthenticationEntryPoint.java
+C:\Users\siara\Desktop\swastya\MOMS\services\api-gateway\src\main\java\com\tattvamedha\moms\gateway\security\GatewayPublicPathMatcher.java

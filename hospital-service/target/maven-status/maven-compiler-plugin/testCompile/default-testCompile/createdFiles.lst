@@ -1,0 +1,10 @@
+com\tattvamedha\moms\hospital\specification\HospitalSpecificationsTest.class
+com\tattvamedha\moms\hospital\ModuleInfoControllerTest.class
+com\tattvamedha\moms\hospital\security\JwtActorResolverTest.class
+com\tattvamedha\moms\hospital\service\impl\HospitalServiceImplTest.class
+com\tattvamedha\moms\hospital\integration\FacilityLifecycleIT.class
+com\tattvamedha\moms\hospital\security\HospitalAccessGuardTest.class
+com\tattvamedha\moms\hospital\integration\HospitalLogoIT.class
+com\tattvamedha\moms\hospital\exception\AccessDeniedMappingTest.class
+com\tattvamedha\moms\hospital\integration\department\DepartmentGuardTest.class
+com\tattvamedha\moms\hospital\integration\HospitalDirectoryIT.class

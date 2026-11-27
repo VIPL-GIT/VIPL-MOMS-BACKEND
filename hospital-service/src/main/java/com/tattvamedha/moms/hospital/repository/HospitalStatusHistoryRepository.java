@@ -1,0 +1,3 @@
+package com.tattvamedha.moms.hospital.repository;import com.tattvamedha.moms.hospital.entity.HospitalStatusHistory;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
+public interface HospitalStatusHistoryRepository extends JpaRepository<HospitalStatusHistory,UUID>{List<HospitalStatusHistory> findAllByHospitalIdOrderByCreatedAtDesc(UUID id); org.springframework.data.domain.Page<HospitalStatusHistory> findByHospitalId(UUID hospitalId, org.springframework.data.domain.Pageable pageable);
+}

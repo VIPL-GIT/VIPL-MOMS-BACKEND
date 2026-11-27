@@ -1,0 +1,13 @@
+package com.tattvamedha.moms.auth.entity.enums;
+
+public enum OtpPurpose {
+    LOGIN,
+    FIRST_LOGIN_SETUP,
+    STAFF_ACTIVATION,
+    PASSWORD_RESET,
+    HEALTHCARE_CONSUMER_REGISTRATION,
+    EMAIL_VERIFICATION,
+    MOBILE_VERIFICATION,
+    CONTACT_CHANGE_OLD,
+    CONTACT_CHANGE_NEW
+}

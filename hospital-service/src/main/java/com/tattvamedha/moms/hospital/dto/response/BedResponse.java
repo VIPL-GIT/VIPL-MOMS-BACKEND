@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import com.tattvamedha.moms.hospital.entity.enums.BedStatus;import java.util.UUID;
+public record BedResponse(UUID id,UUID roomId,String bedNumber,String bedType,BedStatus status,String chargeCategory,boolean active){}

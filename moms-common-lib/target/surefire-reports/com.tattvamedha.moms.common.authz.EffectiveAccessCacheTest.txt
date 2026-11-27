@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.tattvamedha.moms.common.authz.EffectiveAccessCacheTest
+-------------------------------------------------------------------------------
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 3, Time elapsed: 2.638 s -- in com.tattvamedha.moms.common.authz.EffectiveAccessCacheTest

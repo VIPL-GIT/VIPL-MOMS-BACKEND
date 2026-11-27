@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.util.UUID;
+public record BuildingResponse(UUID id,UUID campusId,String code,String name,Integer numberOfFloors,String description,boolean active){}

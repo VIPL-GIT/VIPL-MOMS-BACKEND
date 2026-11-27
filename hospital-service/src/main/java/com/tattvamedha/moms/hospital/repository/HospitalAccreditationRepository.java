@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.repository;import com.tattvamedha.moms.hospital.entity.HospitalAccreditation;import org.springframework.data.jpa.repository.JpaRepository;import java.util.*;
+public interface HospitalAccreditationRepository extends JpaRepository<HospitalAccreditation,UUID>{List<HospitalAccreditation> findAllByHospitalIdOrderByCreatedAtDesc(UUID id);}

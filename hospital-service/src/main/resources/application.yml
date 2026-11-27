@@ -1,0 +1,62 @@
+server:
+  port: ${HOSPITAL_SERVICE_PORT:8083}
+  forward-headers-strategy: none
+
+spring:
+  application:
+    name: hospital-service
+  datasource:
+    url: ${HOSPITAL_DB_URL:${DB_URL:jdbc:postgresql://localhost:5432/moms_hospital}}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:8}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+    username: ${HOSPITAL_DB_USERNAME:${DB_USERNAME:postgres}}
+    password: ${HOSPITAL_DB_PASSWORD:${DB_PASSWORD:root}}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    default-schema: public
+    schemas:
+      - public
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+moms:
+  security:
+    jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+    jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}
+    jwt-audience: ${MOMS_HOSPITAL_SERVICE_AUDIENCE:hospital-service}
+  services:
+    tenant:
+      enabled: ${TENANT_SERVICE_VALIDATION_ENABLED:true}
+      base-url: ${TENANT_SERVICE_URL:http://localhost:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+logging:
+  level:
+    root: INFO
+    com.tattvamedha.moms.hospital: ${HOSPITAL_LOG_LEVEL:INFO}
+  pattern:
+    level: "%5p [correlationId:%X{correlationId:-}]"

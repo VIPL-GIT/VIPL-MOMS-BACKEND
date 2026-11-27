@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.request;import jakarta.validation.constraints.*;
+public record BedRequest(@NotBlank @Size(max=50)String bedNumber,@Size(max=80)String bedType,@Size(max=80)String chargeCategory){}

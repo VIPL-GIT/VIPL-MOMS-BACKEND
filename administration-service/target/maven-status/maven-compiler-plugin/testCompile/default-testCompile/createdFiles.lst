@@ -1,0 +1,12 @@
+com\tattvamedha\moms\administration\service\impl\StaffAccessProvisioningTest.class
+com\tattvamedha\moms\administration\exception\AccessDeniedMappingTest.class
+com\tattvamedha\moms\administration\integration\LeaveNotificationIT.class
+com\tattvamedha\moms\administration\integration\StaffWorkIT.class
+com\tattvamedha\moms\administration\integration\ClinicianEligibilityIT.class
+com\tattvamedha\moms\administration\specification\StaffSpecificationsTest.class
+com\tattvamedha\moms\administration\service\impl\StaffAccessServiceImplModuleCrudTest.class
+com\tattvamedha\moms\administration\service\StaffAccessTemplateCatalogTest.class
+com\tattvamedha\moms\administration\ModuleInfoControllerTest.class
+com\tattvamedha\moms\administration\security\StaffAccessGuardHospitalTest.class
+com\tattvamedha\moms\administration\integration\ErrorResponseIT.class
+com\tattvamedha\moms\administration\integration\StaffFilesIT.class

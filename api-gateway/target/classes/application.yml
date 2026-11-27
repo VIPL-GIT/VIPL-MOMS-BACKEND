@@ -1,0 +1,434 @@
+server:
+  # Browser-facing API Gateway.
+  # Because the admin portal runs on HTTPS, the Gateway must also be HTTPS
+  # when the React app calls port 8080 directly.
+  port: ${API_GATEWAY_PORT:8080}
+
+  # TLS is OFF by default. In production terminate TLS at the reverse proxy (see deploy/nginx) or
+  # enable it here with certificate paths supplied ONLY through the environment / secret mounts.
+  ssl:
+    enabled: ${API_GATEWAY_SSL_ENABLED:false}
+    certificate: ${API_GATEWAY_SSL_CERTIFICATE:}
+    certificate-private-key: ${API_GATEWAY_SSL_PRIVATE_KEY:}
+    enabled-protocols:
+      - TLSv1.2
+      - TLSv1.3
+
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+
+
+spring:
+  application:
+    name: api-gateway
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 500ms
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+
+          # =========================================================
+          # GLOBAL CORS
+          # =========================================================
+          globalcors:
+            add-to-simple-url-handler-mapping: true
+
+            cors-configurations:
+              '[/**]':
+                # Exact browser origins of the admin portal, comma-separated, from the environment.
+                allowedOrigins: "${MOMS_ALLOWED_ORIGINS:http://localhost:5173,https://localhost:5173,http://127.0.0.1:5173,http://192.168.29.136:5173}"
+
+                allowedMethods:
+                  - GET
+                  - POST
+                  - PUT
+                  - PATCH
+                  - DELETE
+                  - OPTIONS
+
+                allowedHeaders:
+                  - Authorization
+                  - Content-Type
+                  - Accept
+                  - Origin
+                  - X-Requested-With
+                  - X-Correlation-ID
+                  - X-Device-Identifier
+                  - X-Device-Installation-ID
+                  - X-Tenant-ID
+                  - X-Organization-ID
+                  - X-Hospital-ID
+                  - Idempotency-Key
+                  # Policy stamp the screen was rendered with (friendly "your access changed" answers).
+                  - X-Authz-Stamp
+                  # Which application is calling (web portal, MOMS Staff, Swastya): checked at sign-in.
+                  - X-Client-Application
+
+                exposedHeaders:
+                  - X-Correlation-ID
+                  # Current permission policy stamp: lets the portal refresh menus when access changes.
+                  - X-Authz-Stamp
+
+                allowCredentials: false
+
+                maxAge: 3600
+
+
+          # =========================================================
+          # DEFAULT GATEWAY FILTERS
+          # =========================================================
+          # If a downstream service also sends CORS headers, retain only
+          # one Access-Control-Allow-Origin / Credentials value.
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST
+            # Per-user (or per-IP when anonymous) token bucket. Tune with env; Redis outage fails open.
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@principalOrIpKeyResolver}"
+                redis-rate-limiter.replenishRate: ${MOMS_RATE_LIMIT_PER_SECOND:20}
+                redis-rate-limiter.burstCapacity: ${MOMS_RATE_LIMIT_BURST:60}
+                redis-rate-limiter.requestedTokens: 1
+
+
+          # =========================================================
+          # EUREKA SERVICE DISCOVERY
+          # =========================================================
+          discovery:
+            locator:
+              # Disabled: only the explicit routes below are exposed (the locator would expose every
+              # registered service, including internal endpoints, at /{service-id}/**).
+              enabled: false
+              lower-case-service-id: true
+
+
+          # =========================================================
+          # ROUTES
+          # =========================================================
+          routes:
+
+            # =====================================================
+            # AUTH SERVICE
+            # =====================================================
+            - id: auth-service
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/**,/api/v1/auth/**,/api/v1/public/**,/api/v1/profile/**,/api/v1/admin/**,/api/v1/rbac/**,/api/v1/access/**,/api/v1/access-security/**
+
+
+            # =====================================================
+            # TENANT SERVICE
+            # =====================================================
+            - id: tenant-service
+              uri: lb://tenant-service
+              predicates:
+                - Path=/api/tenants/**,/api/v1/tenants/**
+
+
+            # =====================================================
+            # HOSPITAL SERVICE
+            # =====================================================
+            - id: hospital-service
+              uri: lb://hospital-service
+              predicates:
+                - Path=/api/hospitals/**,/api/v1/hospitals/**
+
+
+            # =====================================================
+            # DEPARTMENT SERVICE
+            # =====================================================
+            # Covers:
+            # - department list / create / update / status
+            # - HOD assignments
+            # - specialties
+            # - healthcare-service mappings
+            # - hospital service-location mappings
+            # - status history / audit history
+            - id: department-service
+              uri: lb://department-service
+              predicates:
+                - Path=/api/departments/**,/api/v1/departments/**
+
+
+            # =====================================================
+            # ADMINISTRATION / STAFF MANAGEMENT SERVICE
+            # =====================================================
+            # Supported Administration Service paths:
+            #
+            # Module information
+            #   GET /api/administration/v1/module-info
+            #
+            # Staff master / employee directory
+            #   POST /api/v1/administration/staff
+            #   GET  /api/v1/administration/staff
+            #   GET  /api/v1/administration/staff/{staffId}
+            #   PUT  /api/v1/administration/staff/{staffId}
+            #   PATCH /api/v1/administration/staff/{staffId}/status
+            #
+            # Related staff administration
+            #   /hospital-assignments/**
+            #   /department-assignments/**
+            #   /professional-profile/**
+            #   /qualifications/**
+            #   /documents/**
+            #   /emergency-contacts/**
+            #   /shifts/**
+            #   /leaves/**
+            #   /status-history/**
+            #   /audit-history/**
+            #
+            # Staff types such as doctors, nurses, pharmacists,
+            # technicians, administrators and other employees are handled
+            # by the same Administration Staff API through staffType.
+            #
+            # NOTE:
+            # Do not expose unsupported /api/v1/staff aliases here.
+            # The actual controller is mounted under
+            # /api/v1/administration/staff.
+            - id: administration-service
+              uri: lb://administration-service
+              predicates:
+                - Path=/api/administration/**,/api/v1/administration/**
+
+
+            # =====================================================
+            # HEALTHCARE CONSUMER SERVICE
+            # =====================================================
+            - id: healthcare-consumer-service
+              uri: lb://healthcare-consumer-service
+              predicates:
+                - Path=/api/healthcare-consumers/**,/api/v1/healthcare-consumers/**
+
+
+            # =====================================================
+            # HEALTHCARE SERVICE CATALOG
+            # =====================================================
+            # Used by Department service-mapping dropdowns and catalog pages.
+            - id: healthcare-service-catalog-service
+              uri: lb://healthcare-service-catalog-service
+              predicates:
+                - Path=/api/healthcare-services/**,/api/v1/healthcare-services/**
+
+
+            # =====================================================
+            # APPOINTMENT SERVICE
+            # =====================================================
+            - id: appointment-service
+              uri: lb://appointment-service
+              predicates:
+                - Path=/api/appointments/**,/api/v1/appointments/**
+
+
+            # =====================================================
+            # TREATMENT SERVICE
+            # =====================================================
+            - id: treatment-service
+              uri: lb://treatment-service
+              predicates:
+                - Path=/api/treatments/**,/api/v1/treatments/**
+
+
+            # =====================================================
+            # MEDICINE SERVICE
+            # =====================================================
+            - id: medicine-service
+              uri: lb://medicine-service
+              predicates:
+                - Path=/api/medicines/**,/api/v1/medicines/**
+
+
+            # =====================================================
+            # PHARMACY SERVICE
+            # =====================================================
+            - id: pharmacy-service
+              uri: lb://pharmacy-service
+              predicates:
+                - Path=/api/pharmacy/**,/api/v1/pharmacy/**
+
+
+            # =====================================================
+            # LABORATORY SERVICE
+            # =====================================================
+            - id: laboratory-service
+              uri: lb://laboratory-service
+              predicates:
+                - Path=/api/laboratory/**,/api/v1/laboratory/**
+
+
+            # =====================================================
+            # RADIOLOGY SERVICE
+            # =====================================================
+            - id: radiology-service
+              uri: lb://radiology-service
+              predicates:
+                - Path=/api/radiology/**,/api/v1/radiology/**
+
+
+            # =====================================================
+            # ADMISSION SERVICE
+            # =====================================================
+            - id: admission-service
+              uri: lb://admission-service
+              predicates:
+                - Path=/api/admissions/**,/api/v1/admissions/**
+
+
+            # =====================================================
+            # BILLING SERVICE
+            # =====================================================
+            - id: billing-service
+              uri: lb://billing-service
+              predicates:
+                - Path=/api/billing/**,/api/v1/billing/**
+
+
+            # =====================================================
+            # MEDICAL RECORDS SERVICE
+            # =====================================================
+            - id: records-service
+              uri: lb://records-service
+              predicates:
+                - Path=/api/records/**,/api/v1/records/**,/api/v1/files/**
+
+
+            # =====================================================
+            # INVENTORY SERVICE
+            # =====================================================
+            - id: inventory-service
+              uri: lb://inventory-service
+              predicates:
+                - Path=/api/inventory/**,/api/v1/inventory/**
+
+
+            # =====================================================
+            # NOTIFICATION SERVICE
+            # =====================================================
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**,/api/v1/notifications/**
+
+
+            # =====================================================
+            # REPORTING SERVICE
+            # =====================================================
+            - id: reporting-service
+              uri: lb://reporting-service
+              predicates:
+                - Path=/api/reports/**,/api/v1/reports/**
+
+
+            # =====================================================
+            # AUDIT SERVICE
+            # =====================================================
+            - id: audit-service
+              uri: lb://audit-service
+              predicates:
+                - Path=/api/audit/**,/api/v1/audit/**
+
+
+            # =====================================================
+            # INTEGRATION SERVICE
+            # =====================================================
+            - id: integration-service
+              uri: lb://integration-service
+              predicates:
+                - Path=/api/integrations/**,/api/v1/integrations/**
+
+
+# =============================================================
+# EUREKA CLIENT
+# =============================================================
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+
+  instance:
+    prefer-ip-address: true
+
+
+# =============================================================
+# MOMS API GATEWAY SECURITY
+# =============================================================
+moms:
+  security:
+
+    # Revoked sessions (logout this/other/all devices, admin revoke, block) are rejected at the gateway.
+    # Active sessions are re-checked with auth-service at most every cache-seconds.
+    session-check:
+      enabled: ${MOMS_SESSION_CHECK_ENABLED:true}
+      cache-seconds: ${MOMS_SESSION_CHECK_CACHE_SECONDS:20}
+      fail-closed: ${MOMS_SESSION_CHECK_FAIL_CLOSED:false}
+      auth-service-url: ${MOMS_SESSION_CHECK_AUTH_URL:lb://auth-service}
+
+    # Must match Auth Service JWT signing secret.
+    jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+
+    # These endpoints do not require an already-issued Bearer JWT
+    # at the API Gateway. Downstream Auth Service still validates
+    # OTP, first-login setup token and refresh credentials.
+    public-paths:
+
+      # IMPORTANT:
+      # Tenant, Hospital, Department, Administration/Staff and Healthcare
+      # Service Catalog management endpoints are intentionally NOT public.
+      # Administration includes doctors, nurses, allied-health professionals,
+      # employees, assignments, professional profiles, shifts and leave.
+      # These endpoints require an authenticated JWT and downstream
+      # permission checks.
+
+      # API Gateway monitoring
+      - /actuator/health
+      - /actuator/info
+
+      # Healthcare consumer public registration
+      - /api/v1/public/healthcare-consumers/registration/**
+
+      # OTP authentication
+      - /api/v1/auth/otp/**
+
+      # Password login
+      - /api/v1/auth/password/login
+
+      # Staff/admin first login: set password with the one-time setup token
+      # returned by OTP verification
+      - /api/v1/auth/first-login/setup
+
+      # Password reset
+      - /api/v1/auth/password-reset/**
+
+      # Access-token refresh
+      - /api/v1/auth/token/refresh
+
+      # Public Notification Service endpoints
+      - /api/notifications/v1/module-info
+      - /api/notifications/v1/provider-webhooks/**
+
+
+# =============================================================
+# ACTUATOR
+# =============================================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
+          - gateway
+          - metrics
+
+  endpoint:
+    health:
+      show-details: when_authorized
+
+

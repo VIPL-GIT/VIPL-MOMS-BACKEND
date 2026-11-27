@@ -1,0 +1,6 @@
+com\tattvamedha\moms\tenant\security\TenantAccessGuardTest.class
+com\tattvamedha\moms\tenant\ModuleInfoControllerTest.class
+com\tattvamedha\moms\tenant\exception\AccessDeniedMappingTest.class
+com\tattvamedha\moms\tenant\integration\TenantDirectoryIT.class
+com\tattvamedha\moms\tenant\specification\TenantSpecificationsTest.class
+com\tattvamedha\moms\tenant\integration\TenantLogoIT.class

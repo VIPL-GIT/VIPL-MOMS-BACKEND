@@ -1,0 +1,6 @@
+com\tattvamedha\moms\appointment\SchemaBootIT.class
+com\tattvamedha\moms\appointment\AppointmentListIT.class
+com\tattvamedha\moms\appointment\HistorySourceIT.class
+com\tattvamedha\moms\appointment\PatientAppBookingIT.class
+com\tattvamedha\moms\appointment\AppointmentBookingIT.class
+com\tattvamedha\moms\appointment\ScheduleRoomIT.class

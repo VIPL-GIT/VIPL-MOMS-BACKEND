@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import java.time.LocalDate;import java.util.UUID;
+public record HospitalLicenseResponse(UUID id,String licenseType,String licenseNumber,String issuingAuthority,LocalDate issuedOn,LocalDate validUntil,String documentUrl,boolean verified,boolean active){}

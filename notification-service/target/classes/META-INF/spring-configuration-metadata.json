@@ -1,0 +1,298 @@
+{
+  "groups": [
+    {
+      "name": "moms.notification",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties"
+    },
+    {
+      "name": "moms.notification.dispatcher",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "sourceMethod": "getDispatcher()"
+    },
+    {
+      "name": "moms.notification.fcm",
+      "type": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties"
+    },
+    {
+      "name": "moms.notification.providers",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$Providers",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "sourceMethod": "getProviders()"
+    },
+    {
+      "name": "moms.notification.providers.email",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$Email",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Providers",
+      "sourceMethod": "getEmail()"
+    },
+    {
+      "name": "moms.notification.providers.sms",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Providers",
+      "sourceMethod": "getSms()"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Providers",
+      "sourceMethod": "getWhatsapp()"
+    },
+    {
+      "name": "moms.notification.retry",
+      "type": "com.tattvamedha.moms.notification.config.NotificationProperties$Retry",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "sourceMethod": "getRetry()"
+    }
+  ],
+  "properties": [
+    {
+      "name": "moms.notification.default-locale",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "defaultValue": "en-IN"
+    },
+    {
+      "name": "moms.notification.dispatcher.batch-size",
+      "type": "java.lang.Integer",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "defaultValue": 100
+    },
+    {
+      "name": "moms.notification.dispatcher.core-pool-size",
+      "type": "java.lang.Integer",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "defaultValue": 4
+    },
+    {
+      "name": "moms.notification.dispatcher.max-pool-size",
+      "type": "java.lang.Integer",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "defaultValue": 12
+    },
+    {
+      "name": "moms.notification.dispatcher.poll-interval",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "moms.notification.dispatcher.queue-capacity",
+      "type": "java.lang.Integer",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Dispatcher",
+      "defaultValue": 500
+    },
+    {
+      "name": "moms.notification.fcm.android-channels",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "description": "Android notification channel per notification type (the app creates the channels with their sounds).",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties"
+    },
+    {
+      "name": "moms.notification.fcm.connect-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "3s"
+    },
+    {
+      "name": "moms.notification.fcm.deep-link-prefixes",
+      "type": "java.lang.String",
+      "description": "Only deep links starting with one of these are sent; anything else is dropped.",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "moms:\/\/,momsstaff:\/\/,\/"
+    },
+    {
+      "name": "moms.notification.fcm.default-android-channel",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "moms_general"
+    },
+    {
+      "name": "moms.notification.fcm.default-ios-sound",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "default"
+    },
+    {
+      "name": "moms.notification.fcm.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Off by default: push deliveries then fail with PUSH_NOT_CONFIGURED and are retried\/visible in history.",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": false
+    },
+    {
+      "name": "moms.notification.fcm.ios-sounds",
+      "type": "java.util.Map<java.lang.String,java.lang.String>",
+      "description": "iOS sound file name per type (bundled in the app); \"default\" is the system sound.",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties"
+    },
+    {
+      "name": "moms.notification.fcm.metadata-endpoint",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "http:\/\/metadata.google.internal"
+    },
+    {
+      "name": "moms.notification.fcm.project-id",
+      "type": "java.lang.String",
+      "description": "Firebase project ID. Optional when the credentials file contains project_id.",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties"
+    },
+    {
+      "name": "moms.notification.fcm.read-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "10s"
+    },
+    {
+      "name": "moms.notification.fcm.send-endpoint",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "https:\/\/fcm.googleapis.com"
+    },
+    {
+      "name": "moms.notification.fcm.token-endpoint",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.push.FcmProperties",
+      "defaultValue": "https:\/\/oauth2.googleapis.com\/token"
+    },
+    {
+      "name": "moms.notification.mock-enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties",
+      "defaultValue": true
+    },
+    {
+      "name": "moms.notification.providers.email.enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Email",
+      "defaultValue": false
+    },
+    {
+      "name": "moms.notification.providers.email.from",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Email",
+      "defaultValue": "no-reply@moms.local"
+    },
+    {
+      "name": "moms.notification.providers.email.from-name",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Email",
+      "defaultValue": "MOMS Healthcare"
+    },
+    {
+      "name": "moms.notification.providers.sms.api-key",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.providers.sms.connect-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "moms.notification.providers.sms.enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": false
+    },
+    {
+      "name": "moms.notification.providers.sms.endpoint",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.providers.sms.name",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "generic-http"
+    },
+    {
+      "name": "moms.notification.providers.sms.read-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "15s"
+    },
+    {
+      "name": "moms.notification.providers.sms.sender-id",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.providers.webhook-token",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Providers",
+      "defaultValue": "change-me-in-production"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.api-key",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.connect-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": false
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.endpoint",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.name",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "generic-http"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.read-timeout",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider",
+      "defaultValue": "15s"
+    },
+    {
+      "name": "moms.notification.providers.whatsapp.sender-id",
+      "type": "java.lang.String",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$HttpProvider"
+    },
+    {
+      "name": "moms.notification.retry.initial-delay",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Retry",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "moms.notification.retry.max-attempts",
+      "type": "java.lang.Integer",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Retry",
+      "defaultValue": 4
+    },
+    {
+      "name": "moms.notification.retry.max-delay",
+      "type": "java.time.Duration",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Retry",
+      "defaultValue": "30m"
+    },
+    {
+      "name": "moms.notification.retry.multiplier",
+      "type": "java.lang.Double",
+      "sourceType": "com.tattvamedha.moms.notification.config.NotificationProperties$Retry",
+      "defaultValue": 2
+    }
+  ],
+  "hints": [],
+  "ignored": {
+    "properties": []
+  }
+}

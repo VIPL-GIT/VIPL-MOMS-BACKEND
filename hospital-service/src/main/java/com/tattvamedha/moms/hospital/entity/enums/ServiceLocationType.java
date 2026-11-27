@@ -1,0 +1,1 @@
+package com.tattvamedha.moms.hospital.entity.enums; public enum ServiceLocationType { RECEPTION, REGISTRATION, BILLING, PHARMACY, LAB_COLLECTION, RADIOLOGY, EMERGENCY, OPD, IPD, OTHER }

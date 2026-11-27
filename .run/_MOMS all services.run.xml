@@ -1,0 +1,28 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="MOMS - all services (23)" type="CompoundRunConfigurationType">
+    <toRun name="eureka-server :8761" type="SpringBootApplicationConfigurationType" />
+    <toRun name="api-gateway :8080" type="SpringBootApplicationConfigurationType" />
+    <toRun name="auth-service :8081" type="SpringBootApplicationConfigurationType" />
+    <toRun name="tenant-service :8082" type="SpringBootApplicationConfigurationType" />
+    <toRun name="hospital-service :8083" type="SpringBootApplicationConfigurationType" />
+    <toRun name="department-service :8084" type="SpringBootApplicationConfigurationType" />
+    <toRun name="administration-service :8085" type="SpringBootApplicationConfigurationType" />
+    <toRun name="notification-service :8098" type="SpringBootApplicationConfigurationType" />
+    <toRun name="healthcare-consumer-service :8086" type="SpringBootApplicationConfigurationType" />
+    <toRun name="healthcare-service-catalog-service :8087" type="SpringBootApplicationConfigurationType" />
+    <toRun name="appointment-service :8088" type="SpringBootApplicationConfigurationType" />
+    <toRun name="treatment-service :8089" type="SpringBootApplicationConfigurationType" />
+    <toRun name="medicine-service :8090" type="SpringBootApplicationConfigurationType" />
+    <toRun name="pharmacy-service :8091" type="SpringBootApplicationConfigurationType" />
+    <toRun name="laboratory-service :8092" type="SpringBootApplicationConfigurationType" />
+    <toRun name="radiology-service :8093" type="SpringBootApplicationConfigurationType" />
+    <toRun name="admission-service :8094" type="SpringBootApplicationConfigurationType" />
+    <toRun name="billing-service :8095" type="SpringBootApplicationConfigurationType" />
+    <toRun name="records-service :8096" type="SpringBootApplicationConfigurationType" />
+    <toRun name="inventory-service :8097" type="SpringBootApplicationConfigurationType" />
+    <toRun name="reporting-service :8099" type="SpringBootApplicationConfigurationType" />
+    <toRun name="audit-service :8100" type="SpringBootApplicationConfigurationType" />
+    <toRun name="integration-service :8101" type="SpringBootApplicationConfigurationType" />
+    <method v="2" />
+  </configuration>
+</component>

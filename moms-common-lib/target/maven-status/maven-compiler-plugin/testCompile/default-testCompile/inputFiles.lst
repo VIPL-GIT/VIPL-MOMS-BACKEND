@@ -1,0 +1,12 @@
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\authz\AuthzContextHospitalTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\authz\EffectiveAccessCacheTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\authz\HighRiskFallbackTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\client\ActiveDepartmentLookupTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\client\DownstreamErrorTranslationTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\client\ServiceCircuitBreakersTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\client\VisitLinkValidationTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\config\JwtSecretGuardTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\config\MissingPrimitivesAutoConfigurationTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\exception\ProblemResponsesTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\history\HistoryPagingTest.java
+C:\Users\siara\Desktop\swastya\MOMS\services\moms-common-lib\src\test\java\com\tattvamedha\moms\common\persistence\DeletionGuardTest.java

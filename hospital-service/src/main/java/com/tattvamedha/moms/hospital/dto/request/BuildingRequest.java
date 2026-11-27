@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.request;import jakarta.validation.constraints.*;
+public record BuildingRequest(@NotBlank @Size(max=50)String code,@NotBlank @Size(max=150)String name,@PositiveOrZero Integer numberOfFloors,@Size(max=500)String description){}

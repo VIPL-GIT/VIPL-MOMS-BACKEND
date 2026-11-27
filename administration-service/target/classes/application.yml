@@ -1,0 +1,70 @@
+server:
+  port: ${ADMINISTRATION_SERVICE_PORT:8085}
+  forward-headers-strategy: none
+
+spring:
+  application:
+    name: administration-service
+  datasource:
+    url: ${ADMINISTRATION_DB_URL:${DB_URL:jdbc:postgresql://localhost:5432/administration_service}}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:8}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+    username: ${ADMINISTRATION_DB_USERNAME:${DB_USERNAME:postgres}}
+    password: ${ADMINISTRATION_DB_PASSWORD:${DB_PASSWORD:root}}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    default-schema: public
+    schemas:
+      - public
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+moms:
+  security:
+    jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+
+  services:
+    auth:
+      # Matching Auth Service provisioning endpoints are included in the
+      # companion Auth Service ZIP. Disable explicitly only when running this
+      # service without Auth Service.
+      enabled: ${AUTH_STAFF_PROVISIONING_ENABLED:true}
+      base-url: ${AUTH_SERVICE_URL:http://localhost:8081}
+      staff-provision-path: ${AUTH_STAFF_PROVISION_PATH:/api/v1/admin/staff-access/provision}
+      staff-suspend-path: ${AUTH_STAFF_SUSPEND_PATH:/api/v1/admin/staff-access/suspend}
+      staff-revoke-path: ${AUTH_STAFF_REVOKE_PATH:/api/v1/admin/staff-access/revoke}
+      staff-authorities-path: ${AUTH_STAFF_AUTHORITIES_PATH:/api/v1/admin/staff-access/staff/{staffId}/authorities}
+      service-token: ${AUTH_SERVICE_INTERNAL_TOKEN:MOMS-Administration-Development-Service-Token-Change-Me}
+    # Staff leave notifications (outbox + relay with retries). Disable only when running without notification-service.
+    notification:
+      enabled: ${ADMINISTRATION_NOTIFICATIONS_ENABLED:true}
+      base-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8098}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include:
+          - health
+          - info
+          - metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+

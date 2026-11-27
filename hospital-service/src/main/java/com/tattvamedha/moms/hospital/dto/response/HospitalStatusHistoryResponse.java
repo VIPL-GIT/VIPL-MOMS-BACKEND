@@ -1,0 +1,2 @@
+package com.tattvamedha.moms.hospital.dto.response;import com.tattvamedha.moms.hospital.entity.enums.HospitalStatus;import java.time.Instant;import java.util.UUID;
+public record HospitalStatusHistoryResponse(UUID id,HospitalStatus fromStatus,HospitalStatus toStatus,String reason,UUID changedBy,Instant changedAt){}
