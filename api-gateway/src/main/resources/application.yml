@@ -409,6 +409,11 @@ moms:
       # Access-token refresh
       - /api/v1/auth/token/refresh
 
+      # ABDM gateway callbacks (Phase 22). Not MOMS users: the integration
+      # service authenticates each call with the ABDM gateway token and
+      # rejects all of them until that verification is configured.
+      - /api/v1/integrations/abdm/callbacks/**
+
       # Public Notification Service endpoints
       - /api/notifications/v1/module-info
       - /api/notifications/v1/provider-webhooks/**

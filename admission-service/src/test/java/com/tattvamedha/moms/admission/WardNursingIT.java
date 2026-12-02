@@ -102,7 +102,7 @@ class WardNursingIT {
             String path = inv.getArgument(1);
             UUID bedId = UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
             return Optional.of(new BedReference(bedId, "B-" + bedId.toString().substring(0, 4), "STANDARD", "AVAILABLE", null, true,
-                    UUID.randomUUID(), "R-1", "Room 1", "GENERAL_WARD", DEPT, UUID.randomUUID(), "First floor", HOSPITAL, "Main campus", "Block A", null));
+                    UUID.randomUUID(), "R-1", "Room 1", "GENERAL_WARD", DEPT, UUID.randomUUID(), "First floor", HOSPITAL, "Main campus", "Block A", null, null));
         });
     }
 
@@ -274,6 +274,16 @@ class WardNursingIT {
         assertThat((String) JsonPath.read(call("POST", "/api/v1/admissions/nursing/scan", nurse(NURSE_A), "{\"code\":\"%s\"}".formatted(code), 409), "$.code"))
                 .isEqualTo("WRISTBAND_REPLACED");
         call("POST", "/api/v1/admissions/nursing/scan", nurse(NURSE_A), "{\"code\":\"%s\"}".formatted(newCode.toLowerCase()), 200);
+        // Phase 25b: the patient scan (doctor / reception) learns which patient and admission a band belongs to.
+        String resolved = internal("GET", "/api/v1/admissions/internal/patient-scan?wristband=" + newCode.toLowerCase(), null, 200);
+        assertThat((String) JsonPath.read(resolved, "$.data.admissionId")).isEqualTo(p1);
+        assertThat((String) JsonPath.read(resolved, "$.data.wristbandStatus")).isEqualTo("ACTIVE");
+        assertThat((String) JsonPath.read(internal("GET", "/api/v1/admissions/internal/patient-scan?wristband=" + code, null, 200),
+                "$.data.wristbandStatus")).isEqualTo("REPLACED");
+        String patientOfBand = JsonPath.read(resolved, "$.data.patientId");
+        assertThat((String) JsonPath.read(internal("GET", "/api/v1/admissions/internal/patient-scan?patientId=" + patientOfBand, null, 200),
+                "$.data.admissionId")).isEqualTo(p1);
+        assertThat(internal("GET", "/api/v1/admissions/internal/patient-scan?wristband=WB1.NOPE", null, 200)).doesNotContain("admissionId");
 
         // Manual identification is a controlled path: a reason is required and recorded.
         call("POST", "/api/v1/admissions/nursing/scan", nurse(NURSE_A), "{\"admissionId\":\"%s\"}".formatted(p1), 422);
@@ -316,5 +326,181 @@ class WardNursingIT {
         assertThat(JsonPath.<List<String>>read(call("GET", "/api/v1/admissions/nursing/handovers", nurse(NURSE_E), null, 200), "$.data[*].id")).contains(id);
         assertThat(JsonPath.<List<String>>read(call("GET", "/api/v1/admissions/nursing/handovers", nurse(NURSE_B), null, 200), "$.data[*].id")).doesNotContain(id);
         call("GET", "/api/v1/admissions/nursing/handovers?wardId=" + general, nurse(NURSE_B), null, 403);
+    }
+
+    JwtRequestPostProcessor doctor(UUID id) {
+        return as(id, HOSPITAL, "admission.read", "treatment.encounter.manage");
+    }
+
+    /** Phase 22d / 25: a care-team doctor's round is kept with who saw the patient, in what capacity, and who wrote it down. */
+    @Test
+    void anyDoctorsRoundKeepsWhoSawThePatientAndWhoWroteItDown() throws Exception {
+        UUID cardio = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(new ClinicianRef(cardio, TENANT, "Dr. TEST Cardio", "DOCTOR", "ACTIVE", true, true, List.of(UUID.randomUUID())))
+                .when(references).clinician(any(), eq(cardio), any(), anyList());
+        String w = ward("TEST Round Ward");
+        String p = admit(w, bed(w));
+        String url = "/api/v1/admissions/admissions/" + p + "/rounds";
+        Instant now = Instant.now();
+
+        // The attending doctor's own round: confirmed at once.
+        String own = call("POST", url, doctor(DOCTOR), """
+                {"findings":"TEST synthetic: abdomen soft","plan":"Continue","patientCondition":"IMPROVING",
+                 "complaints":"TEST: mild pain","nursingInstructions":"TEST: BP every 4 hours"}""", 201);
+        assertThat((String) JsonPath.read(own, "$.data.doctorName")).isEqualTo("Dr. TEST");
+        assertThat((String) JsonPath.read(own, "$.data.doctorRelation")).isEqualTo("ATTENDING");
+        assertThat((String) JsonPath.read(own, "$.data.roundType")).isEqualTo("ROUTINE");
+        assertThat((String) JsonPath.read(own, "$.data.patientCondition")).isEqualTo("IMPROVING");
+        assertThat((Boolean) JsonPath.read(own, "$.data.recordedOnBehalf")).isFalse();
+        assertThat((Object) JsonPath.read(own, "$.data.confirmedAt")).isNotNull();
+
+        // Phase 25: another doctor of the hospital needs to be on the care team. Once the attending doctor adds them as
+        // covering doctor, their round is kept with that role and the reason for the visit.
+        String crossBody = "{\"roundType\":\"CROSS_CONSULTATION\",\"findings\":\"TEST synthetic: ECG normal\",\"assessment\":\"TEST: no cardiac cause\"}";
+        assertThat((String) JsonPath.read(call("POST", url, doctor(cardio), crossBody, 403), "$.code")).isEqualTo("NOT_ON_CARE_TEAM");
+        call("POST", "/api/v1/admissions/admissions/" + p + "/care-team/covering", doctor(DOCTOR),
+                "{\"staffId\":\"%s\",\"until\":\"%s\",\"reason\":\"TEST: cardiology cover\"}".formatted(cardio, now.plus(12, ChronoUnit.HOURS)), 200);
+        String cross = call("POST", url, doctor(cardio), crossBody, 201);
+        assertThat((String) JsonPath.read(cross, "$.data.doctorName")).isEqualTo("Dr. TEST Cardio");
+        assertThat((String) JsonPath.read(cross, "$.data.doctorRelation")).isEqualTo("COVERING");
+        assertThat((String) JsonPath.read(cross, "$.data.roundType")).isEqualTo("CROSS_CONSULTATION");
+
+        // A doctor cannot write a round under another doctor's name; a nurse cannot write one under her own.
+        assertThat((String) JsonPath.read(call("POST", url, doctor(cardio), "{\"doctorId\":\"%s\",\"findings\":\"x\"}".formatted(DOCTOR), 403), "$.code"))
+                .isEqualTo("ROUND_FOR_DOCTOR_NOT_ALLOWED");
+        JwtRequestPostProcessor writer = as(NURSE_A, HOSPITAL, "admission.read", "admission.nursing.manage", "admission.round.record_for_doctor");
+        assertThat((String) JsonPath.read(call("POST", url, writer, "{\"findings\":\"x\"}", 422), "$.code")).isEqualTo("DOCTOR_REQUIRED");
+        // Writing a round down for the doctor needs duty on the patient's ward.
+        String forDoctor = "{\"doctorId\":\"%s\",\"seenAt\":\"%s\",\"findings\":\"TEST synthetic: afebrile\",\"plan\":\"TEST: review tomorrow\"}";
+        assertThat((String) JsonPath.read(call("POST", url, writer, forDoctor.formatted(DOCTOR, now.minusSeconds(60)), 403), "$.code"))
+                .isEqualTo("NOT_ON_WARD_COVERAGE");
+        cover(NURSE_A, "WARD_NURSE", "REGULAR", false, List.of(w), now.minus(1, ChronoUnit.HOURS), now.plus(7, ChronoUnit.HOURS), 201);
+        assertThat((String) JsonPath.read(call("POST", url, writer, forDoctor.formatted(DOCTOR, now.plus(1, ChronoUnit.HOURS)), 422), "$.code"))
+                .isEqualTo("ROUND_IN_FUTURE");
+        Instant seen = Instant.now().truncatedTo(ChronoUnit.MILLIS); // after the admission (a round cannot be before it)
+        String written = call("POST", url, writer, forDoctor.formatted(DOCTOR, seen), 201);
+        String roundId = JsonPath.read(written, "$.data.id");
+        assertThat((String) JsonPath.read(written, "$.data.doctorName")).isEqualTo("Dr. TEST");
+        assertThat((String) JsonPath.read(written, "$.data.recordedByName")).isEqualTo("TEST Nurse A");
+        assertThat((Boolean) JsonPath.read(written, "$.data.recordedOnBehalf")).isTrue();
+        assertThat((Object) JsonPath.read(written, "$.data.confirmedAt")).isNull();
+        assertThat(Instant.parse(JsonPath.read(written, "$.data.roundAt"))).isEqualTo(seen);
+
+        // The doctor sees it in their list and is the only one who can confirm it.
+        String awaiting = "/api/v1/admissions/admissions/rounds/awaiting-my-confirmation";
+        assertThat(JsonPath.<List<String>>read(call("GET", awaiting, doctor(DOCTOR), null, 200), "$.data[*].roundId")).contains(roundId);
+        assertThat(JsonPath.<List<String>>read(call("GET", awaiting, doctor(cardio), null, 200), "$.data[*].roundId")).doesNotContain(roundId);
+        String confirm = url + "/" + roundId + "/confirm";
+        assertThat((String) JsonPath.read(call("POST", confirm, doctor(cardio), null, 403), "$.code")).isEqualTo("ROUND_CONFIRM_NOT_ALLOWED");
+        String confirmed = call("POST", confirm, doctor(DOCTOR), null, 200);
+        assertThat(JsonPath.<List<Object>>read(confirmed, "$.data.rounds[?(@.id == '" + roundId + "')].confirmedAt").get(0)).isNotNull();
+        assertThat((String) JsonPath.read(call("POST", confirm, doctor(DOCTOR), null, 422), "$.code")).isEqualTo("ROUND_ALREADY_CONFIRMED");
+
+        // Corrections are addenda; the round is never changed. Only its doctor or its writer may add one.
+        String addendum = url + "/" + roundId + "/addenda";
+        assertThat((String) JsonPath.read(call("POST", addendum, doctor(cardio), "{\"note\":\"x\"}", 403), "$.code")).isEqualTo("ROUND_ADDENDUM_NOT_ALLOWED");
+        String added = call("POST", addendum, doctor(DOCTOR), "{\"note\":\"TEST: also start oral fluids\"}", 200);
+        assertThat(JsonPath.<List<String>>read(added, "$.data.roundAddenda[*].note")).containsExactly("TEST: also start oral fluids");
+        assertThat(JsonPath.<List<String>>read(added, "$.data.rounds[?(@.id == '" + roundId + "')].findings")).containsExactly("TEST synthetic: afebrile");
+        assertThat(JsonPath.<List<String>>read(added, "$.data.rounds[*].doctorName")).containsExactlyInAnyOrder("Dr. TEST", "Dr. TEST Cardio", "Dr. TEST");
+
+        // Phase 23: a round opened in the workspace keeps its start; the ward-round list shows the latest round.
+        Instant opened = Instant.now().minusSeconds(30).truncatedTo(ChronoUnit.MILLIS);
+        if (opened.isBefore(Instant.parse(JsonPath.read(own, "$.data.roundAt")).minusSeconds(60))) {
+            opened = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        }
+        String started = call("POST", url, doctor(DOCTOR), "{\"findings\":\"TEST synthetic: review\",\"patientCondition\":\"STABLE\",\"startedAt\":\"%s\"}"
+                .formatted(Instant.now().truncatedTo(ChronoUnit.MILLIS)), 201);
+        assertThat((Object) JsonPath.read(started, "$.data.startedAt")).isNotNull();
+        String overview = call("POST", "/api/v1/admissions/admissions/round-overview", doctor(DOCTOR), "{\"admissionIds\":[\"%s\",\"%s\"]}"
+                .formatted(p, UUID.randomUUID()), 200);
+        assertThat(JsonPath.<List<String>>read(overview, "$.data[*].admissionId")).containsExactly(p); // unknown ids are not answered
+        assertThat((String) JsonPath.read(overview, "$.data[0].lastCondition")).isEqualTo("STABLE");
+        assertThat((String) JsonPath.read(overview, "$.data[0].lastRoundDoctorName")).isEqualTo("Dr. TEST");
+        assertThat((Integer) JsonPath.read(overview, "$.data[0].roundsAwaitingConfirmation")).isEqualTo(0);
+    }
+
+    String internal(String method, String url, String body, int expected) throws Exception {
+        var b = method.equals("GET") ? get(url) : post(url).contentType(MediaType.APPLICATION_JSON).content(body == null ? "{}" : body);
+        return mvc.perform(b.with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE")
+                                .claim("sourceService", "treatment-service")).authorities(new SimpleGrantedAuthority("internal.service")))
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()))
+                .andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+    }
+
+    /** Phase 25: care team — attending, consultant through a referral, covering, emergency access, attending change, end. */
+    @Test
+    void careTeamGrantsAndEndsClinicalAccess() throws Exception {
+        UUID neph = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        for (UUID d : List.of(neph, other)) {
+            org.mockito.Mockito.doReturn(new ClinicianRef(d, TENANT, "Dr. TEST " + d.toString().substring(0, 4), "DOCTOR", "ACTIVE", true, true, List.of(DEPT)))
+                    .when(references).clinician(any(), eq(d), any(), anyList());
+        }
+        String w = ward("TEST Care Team Ward");
+        String p = admit(w, bed(w));
+        String base = "/api/v1/admissions/admissions/" + p + "/care-team";
+        String team = call("GET", base, doctor(DOCTOR), null, 200);
+        assertThat(JsonPath.<List<String>>read(team, "$.data.active[*].role")).containsExactly("ATTENDING");
+        assertThat((Boolean) JsonPath.read(team, "$.data.canManage")).isTrue();
+        assertThat((Boolean) JsonPath.read(call("GET", base, doctor(other), null, 200), "$.data.canManage")).isFalse();
+
+        // A referral accepted by the nephrologist adds them (once, even if delivered twice).
+        UUID referral = UUID.randomUUID();
+        String consult = "{\"referralId\":\"%s\",\"staffId\":\"%s\",\"departmentId\":\"%s\",\"departmentName\":\"TEST Nephrology\",\"reason\":\"TEST: rising creatinine\"}"
+                .formatted(referral, neph, DEPT);
+        internal("POST", "/api/v1/admissions/internal/care-team/" + p + "/consultants", consult, 200);
+        internal("POST", "/api/v1/admissions/internal/care-team/" + p + "/consultants", consult, 200);
+        String acc = internal("GET", "/api/v1/admissions/internal/care-team/" + p + "/access?staffId=" + neph, null, 200);
+        assertThat((Boolean) JsonPath.read(acc, "$.data.member")).isTrue();
+        assertThat(JsonPath.<List<String>>read(acc, "$.data.roles")).containsExactly("CONSULTANT");
+        assertThat((Boolean) JsonPath.read(internal("GET", "/api/v1/admissions/internal/care-team/" + p + "/access?staffId=" + other, null, 200),
+                "$.data.member")).isFalse();
+        assertThat(JsonPath.<List<String>>read(call("GET", base, doctor(DOCTOR), null, 200), "$.data.active[*].role")).containsExactly("ATTENDING", "CONSULTANT");
+
+        // The consultation ends with no follow-up window: access ends, history stays.
+        internal("POST", "/api/v1/admissions/internal/care-team/" + p + "/consultants/" + referral + "/done", "{\"followUpHours\":0,\"reason\":\"TEST: consultation completed\"}", 200);
+        assertThat((Boolean) JsonPath.read(internal("GET", "/api/v1/admissions/internal/care-team/" + p + "/access?staffId=" + neph, null, 200),
+                "$.data.member")).isFalse();
+        assertThat(JsonPath.<List<String>>read(call("GET", base, doctor(DOCTOR), null, 200), "$.data.history[*].endReason")).contains("TEST: consultation completed");
+
+        // Covering: only the attending doctor (or a manager) may add it; the period must be stated and bounded.
+        String covering = "{\"staffId\":\"%s\",\"until\":\"%s\",\"reason\":\"TEST night cover\"}";
+        assertThat((String) JsonPath.read(call("POST", base + "/covering", doctor(other), covering.formatted(other, Instant.now().plus(8, ChronoUnit.HOURS)), 403), "$.code"))
+                .isEqualTo("CARE_TEAM_MANAGE_NOT_ALLOWED");
+        assertThat((String) JsonPath.read(call("POST", base + "/covering", doctor(DOCTOR), covering.formatted(other, Instant.now().plus(30, ChronoUnit.DAYS)), 422), "$.code"))
+                .isEqualTo("COVERING_PERIOD_INVALID");
+
+        // Emergency access: doctors with the right, a real reason, a few hours, audited.
+        JwtRequestPostProcessor emergencyDoctor = as(other, HOSPITAL, "admission.read", "treatment.encounter.manage", "admission.careteam.emergency");
+        call("POST", base + "/emergency-access", doctor(other), "{\"reason\":\"TEST: cardiac arrest call\"}", 403);
+        assertThat((String) JsonPath.read(call("POST", base + "/emergency-access", emergencyDoctor, "{\"reason\":\"short\"}", 422), "$.code"))
+                .isEqualTo("EMERGENCY_REASON_REQUIRED");
+        String em = call("POST", base + "/emergency-access", emergencyDoctor, "{\"reason\":\"TEST: cardiac arrest call on the ward\"}", 200);
+        assertThat((Boolean) JsonPath.read(em, "$.data.amMember")).isTrue();
+        assertThat(JsonPath.<List<String>>read(em, "$.data.active[?(@.role == 'EMERGENCY')].expiresAt")).hasSize(1);
+        // The doctor ends their own emergency access.
+        String emId = JsonPath.<List<String>>read(em, "$.data.active[?(@.role == 'EMERGENCY')].id").get(0);
+        call("POST", base + "/" + emId + "/end", doctor(other), "{\"reason\":\"TEST: patient stabilised\"}", 200);
+
+        // The attending doctor changes: the old responsibility ends, the new one starts; the attending row cannot be ended.
+        String attendingId = JsonPath.<List<String>>read(call("GET", base, doctor(DOCTOR), null, 200), "$.data.active[?(@.role == 'ATTENDING')].id").get(0);
+        assertThat((String) JsonPath.read(call("POST", base + "/" + attendingId + "/end", doctor(DOCTOR), "{\"reason\":\"x\"}", 422), "$.code"))
+                .isEqualTo("ATTENDING_CANNOT_BE_REMOVED");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/admissions/admissions/" + p)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"attendingDoctorId":"%s","departmentId":"%s","admissionType":"ELECTIVE","admissionSource":"OPD",
+                         "provisionalDiagnosis":"TEST synthetic","reason":"TEST: handed over to nephrology"}""".formatted(neph, DEPT))
+                        .with(as(UUID.randomUUID(), HOSPITAL, "admission.read", "admission.update")))
+                .andExpect(status().isOk());
+        String after = call("GET", base, doctor(neph), null, 200);
+        assertThat((String) JsonPath.read(after, "$.data.attendingDoctorId")).isEqualTo(neph.toString());
+        assertThat(JsonPath.<List<String>>read(after, "$.data.active[?(@.role == 'ATTENDING')].staffId")).containsExactly(neph.toString());
+        assertThat(JsonPath.<List<String>>read(after, "$.data.history[?(@.role == 'ATTENDING')].endReason"))
+                .containsExactly("Attending doctor changed: TEST: handed over to nephrology");
+
+        // Cancelling the admission ends every membership.
+        call("POST", "/api/v1/admissions/admissions/" + p + "/cancel", admin(), "{\"reason\":\"TEST: admitted in error\"}", 200);
+        assertThat(JsonPath.<List<Object>>read(call("GET", base, doctor(neph), null, 200), "$.data.active")).isEmpty();
     }
 }

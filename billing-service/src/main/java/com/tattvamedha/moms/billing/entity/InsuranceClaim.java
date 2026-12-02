@@ -61,4 +61,10 @@ public class InsuranceClaim extends HospitalScopedEntity {
 
     @Column(name = "remarks", length = 1000)
     private String remarks;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "payer_type", length = 30)
+    private String payerType;
 }

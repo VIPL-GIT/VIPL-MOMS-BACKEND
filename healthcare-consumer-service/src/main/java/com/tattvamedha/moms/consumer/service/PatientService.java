@@ -59,6 +59,9 @@ public interface PatientService {
 
     PageResponse<PatientView> search(String q, PatientStatus status, int page, int size, String sort);
 
+    /** Local search by one field (ALL, UHID, MRN, NAME, MOBILE, ABHA). */
+    PageResponse<PatientView> search(String q, String field, PatientStatus status, int page, int size, String sort);
+
     /** Tenant-wide exact lookup by UHID, ABHA number, or mobile + date of birth. Returns minimal data only. */
     List<PatientMatch> lookup(String uhid, String abhaNumber, String mobile, LocalDate dateOfBirth);
 

@@ -393,7 +393,10 @@ public class DispensingServiceImpl implements DispensingService {
                     "pharmacy-service", "DISPENSE_RETURN", returnId, null, null,
                     "Return: " + line.getMedicineName() + " (Batch " + line.getBatchNumber() + ")", "PHARMACY",
                     BigDecimal.valueOf(-rl.quantity()), line.getUnitPrice(), line.getGstPercent(), null, false,
-                    null, p.getPrescriberId(), Instant.now()));
+                    null, p.getPrescriberId(), Instant.now(),
+                    // Phase 24: the credit is linked to the dispensed charge, so billing credits the same visit and, if
+                    // that charge is already invoiced, issues a credit note against the original invoice.
+                    ChargePublisher.key("DISPENSE_LINE", line.getId())));
         }
         boolean allReturned = lines.findByDispensation_IdOrderByCreatedAtAsc(d.getId()).stream()
                 .allMatch(l -> l.getReturnedQuantity().equals(l.getQuantity()));

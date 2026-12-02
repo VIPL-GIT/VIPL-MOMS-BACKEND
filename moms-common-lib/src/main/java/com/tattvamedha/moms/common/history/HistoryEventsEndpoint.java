@@ -39,8 +39,9 @@ public abstract class HistoryEventsEndpoint {
                                            @RequestParam(required = false) String categories,
                                            @RequestParam(required = false) UUID encounterId,
                                            @RequestParam(defaultValue = "false") boolean patientAudience,
-                                           @RequestParam(defaultValue = "20") int limit) {
+                                           @RequestParam(defaultValue = "20") int limit,
+                                           @RequestParam(required = false) UUID admissionId) {
         return ApiResponse.ok(runner.run(union, HistorySources.query(scopes.tenantScope(), patientId, hospitalId, actorId,
-                cursor, from, to, categories, encounterId, patientAudience, limit)));
+                cursor, from, to, categories, encounterId, patientAudience, limit, admissionId)));
     }
 }

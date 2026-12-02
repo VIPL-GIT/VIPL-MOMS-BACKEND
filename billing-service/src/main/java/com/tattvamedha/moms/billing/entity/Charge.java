@@ -99,4 +99,37 @@ public class Charge extends HospitalScopedEntity {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "tariff_class", length = 40)
+    private String tariffClass;
+
+    @Column(name = "price_source", length = 60)
+    private String priceSource;
+
+    @Column(name = "price_date")
+    private java.time.LocalDate priceDate;
+
+    @Column(name = "tax_basis", length = 80)
+    private String taxBasis;
+
+    @Column(name = "period_start")
+    private Instant periodStart;
+
+    @Column(name = "period_end")
+    private Instant periodEnd;
+
+    @Column(name = "credits_charge_id")
+    private UUID creditsChargeId;
+
+    @Column(name = "credit_note_id")
+    private UUID creditNoteId;
+
+    @Column(name = "manual_reason", length = 500)
+    private String manualReason;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
 }

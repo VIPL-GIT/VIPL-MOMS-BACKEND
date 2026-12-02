@@ -61,11 +61,12 @@ public class PatientController {
     @Operation(summary = "Search patients registered at the current hospital")
     @PreAuthorize(READ)
     public ApiResponse<PageResponse<PatientView>> search(@RequestParam(required = false) String q,
+                                                         @RequestParam(required = false) String field,
                                                          @RequestParam(required = false) PatientStatus status,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "20") int size,
                                                          @RequestParam(required = false) String sort) {
-        return ApiResponse.ok(service.search(q, status, page, size, sort));
+        return ApiResponse.ok(service.search(q, field, status, page, size, sort));
     }
 
     @GetMapping("/patients/{patientId}")

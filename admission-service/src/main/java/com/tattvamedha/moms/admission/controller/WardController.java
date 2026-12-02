@@ -27,6 +27,32 @@ public class WardController {
 
     private final WardService service;
     private final WardDeletionService deletions;
+    private final com.tattvamedha.moms.admission.service.WardFacilityService facility;
+
+    @PostMapping("/from-facility")
+    @Operation(summary = "Set up a ward from a wing (or the wing-less rooms of a floor) and take its beds")
+    @PreAuthorize("hasAuthority('admission.ward.manage')")
+    public ResponseEntity<ApiResponse<com.tattvamedha.moms.admission.service.WardFacilityService.BedSync>> fromFacility(
+            @Valid @RequestBody com.tattvamedha.moms.admission.service.WardFacilityService.FromAreaRequest request) {
+        var r = facility.createFromArea(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("WARD_CREATED",
+                "Ward " + r.ward().name() + " created with " + r.bedsAdded() + " bed(s).", r));
+    }
+
+    @PostMapping("/{id}/sync-facility-beds")
+    @Operation(summary = "Add beds created in the ward's wing or floor since it was set up")
+    @PreAuthorize("hasAuthority('admission.ward.manage')")
+    public ApiResponse<com.tattvamedha.moms.admission.service.WardFacilityService.BedSync> syncFacilityBeds(@PathVariable UUID id) {
+        var r = facility.syncAreaBeds(id);
+        return ApiResponse.ok("WARD_BEDS_SYNCED", r.bedsAdded() == 0 ? "No new beds in this area." : r.bedsAdded() + " bed(s) added.", r);
+    }
+
+    @GetMapping("/facility-areas")
+    @Operation(summary = "Wards set up from wings or floors, with their bed counts")
+    @PreAuthorize("hasAnyAuthority('admission.read', 'admission.ward.manage')")
+    public ApiResponse<java.util.List<com.tattvamedha.moms.admission.service.WardFacilityService.AreaWard>> facilityAreas() {
+        return ApiResponse.ok(facility.areaWards());
+    }
 
     @PostMapping
     @Operation(summary = "Create ward")

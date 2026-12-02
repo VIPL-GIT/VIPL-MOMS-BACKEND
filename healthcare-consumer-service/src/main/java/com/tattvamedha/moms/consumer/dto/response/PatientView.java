@@ -10,5 +10,7 @@ public record PatientView(
         UUID registrationId,
         String mrn,
         RegistrationType registrationType,
-        Instant registeredAt) {
+        Instant registeredAt,
+        /** ABHA linkage (masked identifiers and status only); status NOT_LINKED when none. */
+        com.tattvamedha.moms.consumer.abha.AbhaLinkService.AbhaSummary abha) {
 }

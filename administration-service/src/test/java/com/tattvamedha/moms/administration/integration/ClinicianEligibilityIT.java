@@ -110,6 +110,31 @@ class ClinicianEligibilityIT {
         assertThat(staffCall.statusCode()).isEqualTo(403);
     }
 
+    /** Phase 23: the signature block of a signed summary prints what the professional profile records — nothing invented. */
+    @Test
+    void signatureBlockShowsTheRecordedRegistrationOnly() throws Exception {
+        UUID withProfile = staff(tenant, "DOCTOR", "ACTIVE", hospital, cardiology);
+        jdbc.update("""
+                insert into staff_professional_profiles(id,staff_id,profession_type,primary_specialty,registration_council,registration_number,
+                                                         verified,created_at,updated_at)
+                values (?,?,'DOCTOR','TEST Cardiology','TEST Council','TEST-REG-9',true,now(),now())""", UUID.randomUUID(), withProfile);
+        UUID withoutProfile = staff(tenant, "DOCTOR", "ACTIVE", hospital, cardiology);
+        HttpResponse<String> r = call("GET", "/api/v1/administration/internal/clinicians/" + withProfile + "/signature-block?tenantId=" + tenant,
+                null, serviceToken());
+        assertThat(r.statusCode()).as(r.body()).isEqualTo(200);
+        JsonNode n = json.readTree(r.body());
+        assertThat(n.get("registrationNumber").asString()).isEqualTo("TEST-REG-9");
+        assertThat(n.get("registrationVerified").asBoolean()).isTrue();
+        assertThat(n.get("specialty").asString()).isEqualTo("TEST Cardiology");
+        JsonNode none = json.readTree(call("GET", "/api/v1/administration/internal/clinicians/" + withoutProfile + "/signature-block?tenantId=" + tenant,
+                null, serviceToken()).body());
+        assertThat(none.get("registrationNumber").isNull()).isTrue();
+        assertThat(call("GET", "/api/v1/administration/internal/clinicians/" + withProfile + "/signature-block?tenantId=" + UUID.randomUUID(),
+                null, serviceToken()).statusCode()).isEqualTo(404);
+        assertThat(call("GET", "/api/v1/administration/internal/clinicians/" + withProfile + "/signature-block?tenantId=" + tenant,
+                null, staffToken()).statusCode()).isEqualTo(403);
+    }
+
     private Set<UUID> eligible(UUID department, List<UUID> ids) throws Exception {
         HttpResponse<String> r = call("POST", "/api/v1/administration/internal/clinicians/eligible", body(department, ids), serviceToken());
         assertThat(r.statusCode()).as(r.body()).isEqualTo(200);

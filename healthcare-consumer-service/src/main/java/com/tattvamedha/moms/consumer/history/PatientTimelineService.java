@@ -114,6 +114,12 @@ public class PatientTimelineService {
     /** Staff view (portal, MOMS Staff). */
     public Timeline forStaff(UUID patientId, String cursor, Instant from, Instant to, String categories, UUID hospitalFilter,
                              UUID encounterId, int size) {
+        return forStaff(patientId, cursor, from, to, categories, hospitalFilter, encounterId, null, size);
+    }
+
+    /** Staff view with the Phase 25 admission filter (every encounter, order, round and consultation of one stay). */
+    public Timeline forStaff(UUID patientId, String cursor, Instant from, Instant to, String categories, UUID hospitalFilter,
+                             UUID encounterId, UUID admissionId, int size) {
         Scope scope = scopes.hospitalScope();
         List<UUID> patientIds = identity(scope.tenantId(), patientId);
         List<UUID> registered = jdbc.queryForList("""
@@ -140,7 +146,7 @@ public class PatientTimelineService {
             throw new com.tattvamedha.moms.common.exception.MomsException(org.springframework.http.HttpStatus.FORBIDDEN,
                     "ACCESS_DENIED", "You do not have permission to view this patient's history at the selected hospital.");
         }
-        Timeline t = fetch(scope.tenantId(), patientIds, hospitals, cursor, from, to, categories, encounterId, false, size, withheld);
+        Timeline t = fetch(scope.tenantId(), patientIds, hospitals, cursor, from, to, categories, encounterId, admissionId, false, size, withheld);
         // Audited in its own short transaction: no database connection is held while the sources are called.
         tx.executeWithoutResult(s -> audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACCESS,
                 "PATIENT_HISTORY_VIEWED", "Patient", patientId, patientId,
@@ -159,7 +165,7 @@ public class PatientTimelineService {
         if (hospitals.isEmpty()) {
             return new Timeline(List.of(), null, List.of(), List.of(), List.of(), 0);
         }
-        return fetch(tenantId, patientIds, hospitals, cursor, null, null, categories, null, true, size, 0);
+        return fetch(tenantId, patientIds, hospitals, cursor, null, null, categories, null, null, true, size, 0);
     }
 
     /** The patient and the records merged into it (merged records keep their IDs in the clinical services). */
@@ -181,7 +187,7 @@ public class PatientTimelineService {
     }
 
     private Timeline fetch(UUID tenantId, List<UUID> patientIds, List<UUID> hospitals, String cursor, Instant from, Instant to,
-                           String categories, UUID encounterId, boolean patientAudience, int size, int withheld) {
+                           String categories, UUID encounterId, UUID admissionId, boolean patientAudience, int size, int withheld) {
         HistoryCursor.decode(cursor); // reject a malformed cursor before calling anyone
         int limit = Math.max(1, Math.min(size, 100));
         StringBuilder q = new StringBuilder("/internal/history/events?limit=").append(limit);
@@ -201,6 +207,9 @@ public class PatientTimelineService {
         }
         if (encounterId != null) {
             q.append("&encounterId=").append(encounterId);
+        }
+        if (admissionId != null) {
+            q.append("&admissionId=").append(admissionId);
         }
         if (patientAudience) {
             q.append("&patientAudience=true");

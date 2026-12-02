@@ -70,6 +70,10 @@ public final class HistoryQueryRunner {
             p.addValue("encounterId", q.encounterId());
             where.append(" AND ev.encounter_id = :encounterId");
         }
+        if (q.admissionId() != null) {
+            p.addValue("admissionId", q.admissionId());
+            where.append(" AND ev.admission_id = :admissionId");
+        }
         if (q.patientAudience()) {
             where.append(" AND ev.patient_visible");
         }

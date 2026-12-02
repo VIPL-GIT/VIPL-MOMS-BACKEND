@@ -50,4 +50,19 @@ public class Deposit extends HospitalScopedEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private DepositStatus status = DepositStatus.ACTIVE;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
+    @Column(name = "refunded_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "received_by")
+    private UUID receivedBy;
+
+    @Column(name = "reconciliation_status", nullable = false, length = 20)
+    private String reconciliationStatus = "NOT_REQUIRED";
 }

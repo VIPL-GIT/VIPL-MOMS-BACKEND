@@ -24,7 +24,7 @@ public record PatientRequest(
         @Size(max = 10, message = "Mobile must be at most 10 characters") @Pattern(regexp = "^[6-9][0-9]{9}$", message = "Enter a valid 10-digit Indian mobile number") String mobile,
         @Size(max = 10, message = "Alternate mobile must be at most 10 characters") @Pattern(regexp = "^[6-9][0-9]{9}$", message = "Enter a valid 10-digit Indian mobile number") String alternateMobile,
         @Size(max = 200, message = "Email must be at most 200 characters") @Email(message = "Enter a valid email address") String email,
-        @Size(max = 14, message = "Abha number must be at most 14 characters") @Pattern(regexp = "^[0-9]{14}$", message = "ABHA number must be 14 digits") String abhaNumber,
+        @Size(max = 17, message = "ABHA number must be at most 17 characters") @Pattern(regexp = "^[0-9]{2}-?[0-9]{4}-?[0-9]{4}-?[0-9]{4}$", message = "ABHA number must be 14 digits (12-3456-7890-1234)") String abhaNumber,
         @Size(max = 100, message = "Abha address must be at most 100 characters") String abhaAddress,
         IdentityDocumentType identityDocumentType,
         @Size(max = 4, message = "Identity document last4 must be at most 4 characters") @Pattern(regexp = "^[A-Za-z0-9]{4}$", message = "Provide only the last 4 characters") String identityDocumentLast4,

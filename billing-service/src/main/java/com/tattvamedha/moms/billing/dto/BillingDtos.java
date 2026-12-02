@@ -30,12 +30,15 @@ public final class BillingDtos {
             PayerType payerType,
             List<UUID> chargeIds,
             LocalDate dueDate,
-            @Size(max = 1000) String notes) {
+            @Size(max = 1000) String notes,
+            UUID accountId,
+            boolean finalBill) {
     }
 
     public record DiscountRequest(
             @NotNull @DecimalMin(value = "0.00", message = "Discount cannot be negative") @Digits(integer = 12, fraction = 2) BigDecimal amount,
-            @NotBlank(message = "Discount reason is required") @Size(max = 500) String reason) {
+            @NotBlank(message = "Discount reason is required") @Size(max = 500) String reason,
+            boolean requestApproval) {
     }
 
     public record PaymentRequest(
@@ -83,10 +86,20 @@ public final class BillingDtos {
             @Size(max = 1000) String remarks) {
     }
 
-    public record InvoiceDetail(InvoiceResponse invoice, List<InvoiceLineResponse> lines, List<PaymentResponse> payments) {
+    public record InvoiceDetail(InvoiceResponse invoice, List<InvoiceLineResponse> lines, List<PaymentResponse> payments,
+                                List<CreditNoteView> creditNotes, String accountNumber, BigDecimal refundableAmount) {
+    }
+
+    /** A credit note against an invoice. */
+    public record CreditNoteView(UUID id, String creditNoteNumber, UUID accountId, UUID invoiceId, BigDecimal amount, String reason,
+                                 String issuedByName, java.time.Instant issuedAt, List<CreditNoteLineView> lines) {
+    }
+
+    public record CreditNoteLineView(UUID chargeId, UUID originalChargeId, String description, BigDecimal amount) {
     }
 
     public record AdmissionBalance(UUID admissionId, BigDecimal unbilledAmount, BigDecimal invoicedAmount,
-                                   BigDecimal paidAmount, BigDecimal balanceDue, BigDecimal availableDeposit, boolean cleared) {
+                                   BigDecimal paidAmount, BigDecimal balanceDue, BigDecimal availableDeposit, boolean cleared,
+                                   String accountStatus, BigDecimal payerReceivable, String message) {
     }
 }

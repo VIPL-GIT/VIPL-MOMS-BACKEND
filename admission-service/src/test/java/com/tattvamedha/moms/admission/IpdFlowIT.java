@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -92,7 +93,7 @@ class IpdFlowIT {
             return Optional.of(ROOMS.containsKey(bedId) ? reference(bedId, ROOMS.get(bedId))
                     : new BedReference(bedId, "B-" + bedId.toString().substring(0, 4), "STANDARD", "AVAILABLE", null, true,
                     UUID.randomUUID(), "R-101", "Room 101", "GENERAL_WARD", DEPT, UUID.randomUUID(), "First floor", HOSPITAL,
-                    "Main campus", "Block A", null));
+                    "Main campus", "Block A", null, null));
         });
         when(client.getOptional(eq("billing-service"), anyString(), any(), any(), any())).thenAnswer(inv -> Optional.of(ApiResponse.ok(
                 billingCleared.get() ? new BillingBalance(null, BigDecimal.ZERO, new BigDecimal("4500"), new BigDecimal("4500"), BigDecimal.ZERO, BigDecimal.ZERO, true)
@@ -106,7 +107,7 @@ class IpdFlowIT {
     static BedReference reference(UUID bedId, String roomNumber) {
         return new BedReference(bedId, "B" + bedId.toString().substring(0, 3).toUpperCase(), "ICU_BED", "AVAILABLE", null, true,
                 UUID.nameUUIDFromBytes(("room-" + roomNumber).getBytes()), roomNumber, roomNumber.equals("205") ? "General" : null,
-                "GENERAL_WARD", DEPT, UUID.nameUUIDFromBytes("floor".getBytes()), floorName, HOSPITAL, "Main Campus", "Block A", null);
+                "GENERAL_WARD", DEPT, UUID.nameUUIDFromBytes("floor".getBytes()), floorName, HOSPITAL, "Main Campus", "Block A", null, null);
     }
 
     static JwtRequestPostProcessor staff() {
@@ -183,9 +184,12 @@ class IpdFlowIT {
         // Same patient cannot be admitted twice.
         assertThat(JsonPath.<String>read(post200("/api/v1/admissions/admissions", admitJson(winner, ward, beds.get(1), null), 409), "$.code"))
                 .isEqualTo("PATIENT_ALREADY_ADMITTED");
-        // Bed-day charge for the admission day was queued.
+        // Phase 24: the admission opens its billing account; room charges are computed by billing from bed occupancy,
+        // so no bed-day charge is posted from here any more.
         assertThat(jdbc.queryForObject("select count(*) from outbox_events where idempotency_key = ?", Integer.class,
-                "charge:BED_DAY:" + admission + ":" + LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))).isEqualTo(1);
+                "account-open:" + admission)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where idempotency_key = ?", Integer.class,
+                "charge:BED_DAY:" + admission + ":" + LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")))).isZero();
 
         // Transfer to bed 2; bed 1 goes to cleaning and cannot be allocated until ready.
         post200("/api/v1/admissions/admissions/" + admission + "/transfer", "{\"wardBedId\":\"%s\",\"reason\":\"Isolation needed\"}".formatted(beds.get(1)), 200);
@@ -209,6 +213,17 @@ class IpdFlowIT {
         assertThat(jdbc.queryForObject("select housekeeping_status from ward_beds where id = ?::uuid", String.class, beds.get(1))).isEqualTo("CLEANING");
         assertThat(jdbc.queryForObject("select count(*) from bed_occupancies where admission_id = ?::uuid and released_at is null",
                 Integer.class, admission)).isZero();
+
+        // Phase 24: billing reads the bed stays (ward, tariff class, times) to compute room charges.
+        String occ = mvc.perform(get("/api/v1/admissions/internal/occupancy/" + admission)
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE"))
+                                .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("internal.service"))))
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<Object>>read(occ, "$.data.intervals")).hasSize(2);
+        assertThat(JsonPath.<String>read(occ, "$.data.status")).isEqualTo("DISCHARGED");
+        assertThat(JsonPath.<Object>read(occ, "$.data.intervals[0].releasedAt")).isNotNull();
+        assertThat(JsonPath.<Object>read(occ, "$.data.intervals[1].releasedAt")).isNotNull();
 
         // Phase 10: the admission history keeps every step, including the original bed after the transfer.
         String history = mvc.perform(get("/api/v1/admissions/internal/history/events?patientId=" + winner + "&hospitalId=" + HOSPITAL + "&limit=50")
@@ -278,6 +293,77 @@ class IpdFlowIT {
         mvc.perform(get("/api/v1/admissions/admissions/" + admission).with(staff()))
                 .andExpect(jsonPath("$.data.currentLocation").value(org.hamcrest.Matchers.startsWith("Main Campus › Block A › Second floor (renovated) › General Ward › Room 206")));
         floorName = "First floor";
+    }
+
+    /** Phase 22c: correcting an admission needs admission.update and a reason; every changed field is kept. */
+    @Test
+    void editAdmissionDetailsKeepsChangeHistory() throws Exception {
+        UUID newDept = UUID.randomUUID();
+        when(references.activeDepartment(any(), eq(newDept))).thenReturn(new com.tattvamedha.moms.common.client.ReferenceDataClient.DepartmentRef(
+                newDept, TENANT, HOSPITAL, "MED", "General Medicine", "ACTIVE"));
+        String ward = JsonPath.read(post200("/api/v1/admissions/wards",
+                "{\"code\":\"ED-" + System.nanoTime() % 10000 + "\",\"name\":\"Edit Ward\",\"wardType\":\"GENERAL\",\"tariffClass\":\"GENERAL\"}", 201), "$.data.id");
+        String bed = JsonPath.read(post200("/api/v1/admissions/ward-beds", "{\"wardId\":\"%s\",\"bedId\":\"%s\"}".formatted(ward, UUID.randomUUID()), 201), "$.data.id");
+        UUID patient = UUID.randomUUID();
+        String admission = JsonPath.read(post200("/api/v1/admissions/admissions", admitJson(patient, ward, bed, null), 201), "$.data.admission.id");
+        UUID otherDoctor = UUID.randomUUID();
+        String date = LocalDate.now().plusDays(5).toString();
+        String edit = """
+                {"attendingDoctorId":"%s","departmentId":"%s","admissionType":"ELECTIVE","admissionSource":"EMERGENCY",
+                 "provisionalDiagnosis":"Acute appendicitis with localised peritonitis","expectedDischargeDate":"%s","reason":"%s"}""";
+        String body = edit.formatted(otherDoctor, newDept, date, "Patient moved under surgery unit");
+
+        // Without the right: refused.
+        mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(staff()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        // A reason is required.
+        mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(editor()).contentType(MediaType.APPLICATION_JSON)
+                .content(edit.formatted(otherDoctor, newDept, date, ""))).andExpect(status().isBadRequest());
+        // The expected discharge date cannot be moved into the past.
+        mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(editor()).contentType(MediaType.APPLICATION_JSON)
+                .content(edit.formatted(otherDoctor, newDept, LocalDate.now().minusDays(1), "Typo"))).andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("EXPECTED_DISCHARGE_IN_PAST"));
+
+        String updated = mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(editor()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(updated, "$.data.admission.attendingDoctorId")).isEqualTo(otherDoctor.toString());
+        assertThat(JsonPath.<String>read(updated, "$.data.admission.departmentId")).isEqualTo(newDept.toString());
+        assertThat(JsonPath.<String>read(updated, "$.data.admission.admissionType")).isEqualTo("ELECTIVE");
+        assertThat(JsonPath.<String>read(updated, "$.data.admission.provisionalDiagnosis")).isEqualTo("Acute appendicitis with localised peritonitis");
+        List<String> fields = JsonPath.read(updated, "$.data.changes[*].field");
+        assertThat(fields).containsExactlyInAnyOrder("ATTENDING_DOCTOR", "DEPARTMENT", "ADMISSION_TYPE", "PROVISIONAL_DIAGNOSIS", "EXPECTED_DISCHARGE_DATE");
+        assertThat(JsonPath.<List<String>>read(updated, "$.data.changes[?(@.field == 'DEPARTMENT')].newValue")).containsExactly("General Medicine");
+        assertThat(JsonPath.<List<String>>read(updated, "$.data.changes[?(@.field == 'ADMISSION_TYPE')].oldValue")).containsExactly("EMERGENCY");
+        assertThat(JsonPath.<List<String>>read(updated, "$.data.changes[*].reason")).allMatch("Patient moved under surgery unit"::equals);
+        assertThat(JsonPath.<List<String>>read(updated, "$.data.changes[*].changedByName")).allMatch("ipd"::equals);
+        // The same values again: nothing to change.
+        mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(editor()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.code").value("NO_CHANGES"));
+
+        // The patient timeline shows the correction, with field names only (no clinical text).
+        String history = mvc.perform(get("/api/v1/admissions/internal/history/events?patientId=" + patient + "&hospitalId=" + HOSPITAL + "&limit=50")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE"))
+                                .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("internal.service"))))
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> summaries = JsonPath.read(history, "$.data.events[?(@.eventType == 'ADMISSION_UPDATED')].summary");
+        assertThat(summaries).hasSize(1);
+        assertThat(summaries.get(0)).startsWith("Admission details changed: ").contains("attending doctor", "provisional diagnosis")
+                .doesNotContain("peritonitis");
+
+        // Once discharge has started the details are frozen.
+        post200("/api/v1/admissions/admissions/" + admission + "/discharge/initiate",
+                "{\"dischargeType\":\"ROUTINE\",\"finalDiagnosis\":\"Appendicitis\",\"dischargeSummary\":\"Recovered\"}", 200);
+        mvc.perform(put("/api/v1/admissions/admissions/" + admission).with(editor()).contentType(MediaType.APPLICATION_JSON)
+                        .content(edit.formatted(DOCTOR, DEPT, date, "Back to the first doctor")))
+                .andExpect(jsonPath("$.code").value("ADMISSION_NOT_EDITABLE"));
+    }
+
+    static JwtRequestPostProcessor editor() {
+        return jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("organizationId", TENANT.toString())
+                        .claim("hospitalId", HOSPITAL.toString()).claim("staffId", DOCTOR.toString()).claim("username", "ipd"))
+                .authorities(Arrays.stream(new String[]{"admission.read", "admission.update"})
+                        .map(a -> (GrantedAuthority) new SimpleGrantedAuthority(a)).toList());
     }
 
     /** Used by hospital-service before it permanently deletes a physical bed. */

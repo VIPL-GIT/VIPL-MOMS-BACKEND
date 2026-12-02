@@ -63,13 +63,19 @@ class BillingFlowIT {
     }
 
     private void charge(String key, String sourceType, UUID sourceId, String category, String qty, String price, String tax) throws Exception {
+        charge(key, sourceType, sourceId, category, qty, price, tax, null);
+    }
+
+    private void charge(String key, String sourceType, UUID sourceId, String category, String qty, String price, String tax,
+                        UUID encounter) throws Exception {
         mvc.perform(post("/api/v1/billing/internal/charges").with(service())
                         .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString())
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"idempotencyKey":"%s","patientId":"%s","patientName":"Ravi Teja","patientUhid":"UHID-2026-000123",
-                                 "sourceService":"test","sourceType":"%s","sourceId":"%s","description":"%s item","chargeCategory":"%s",
+                                 "encounterId":%s,"sourceService":"test","sourceType":"%s","sourceId":"%s","description":"%s item","chargeCategory":"%s",
                                  "quantity":%s,"unitPrice":%s,"taxPercent":%s,"discountAllowed":true}"""
-                                .formatted(key, PATIENT, sourceType, sourceId, category, category, qty, price, tax)))
+                                .formatted(key, PATIENT, encounter == null ? "null" : "\"" + encounter + "\"", sourceType, sourceId, category,
+                                        category, qty, price, tax)))
                 .andExpect(status().isOk());
     }
 
@@ -120,8 +126,17 @@ class BillingFlowIT {
         UUID rx = UUID.randomUUID();
         charge("charge:APPOINTMENT:" + consult, "APPOINTMENT", consult, "CONSULTATION", "1", "500.00", "0");
         charge("charge:APPOINTMENT:" + consult, "APPOINTMENT", consult, "CONSULTATION", "1", "500.00", "0"); // redelivery
-        charge("charge:CLINICAL_ORDER:" + lab, "CLINICAL_ORDER", lab, "LAB", "1", "350.00", "18");
-        charge("charge:DISPENSE_LINE:" + rx, "DISPENSE_LINE", rx, "PHARMACY", "10", "2.24", "12"); // MRP-inclusive
+        // Phase 24: one visit = one account. The encounter opens for the appointment, and the order and the dispense
+        // belong to that encounter, so all three are on the same account.
+        UUID visit = UUID.randomUUID();
+        mvc.perform(post("/api/v1/billing/internal/charges/encounter-links").with(service())
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceType\":\"APPOINTMENT\",\"sourceId\":\"%s\",\"encounterId\":\"%s\"}".formatted(consult, visit)))
+                .andExpect(status().isOk());
+        charge("charge:CLINICAL_ORDER:" + lab, "CLINICAL_ORDER", lab, "LAB", "1", "350.00", "18", visit);
+        charge("charge:DISPENSE_LINE:" + rx, "DISPENSE_LINE", rx, "PHARMACY", "10", "2.24", "12", visit); // MRP-inclusive
+        assertThat(jdbc.queryForObject("select count(distinct account_id) from charges where patient_id = ?", Integer.class, PATIENT)).isEqualTo(1);
 
         assertThat(jdbc.queryForObject("select count(*) from charges where patient_id = ?", Integer.class, PATIENT)).isEqualTo(3);
         // Lab: 350 + 18% GST = 413.00. Pharmacy: 22.40 GST-inclusive -> taxable 20.00 + 2.40 tax, net 22.40.

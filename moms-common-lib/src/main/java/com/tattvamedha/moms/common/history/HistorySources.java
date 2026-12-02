@@ -25,8 +25,14 @@ public final class HistorySources {
     public static HistoryQuery query(UUID tenantId, List<UUID> patientIds, List<UUID> hospitalIds, UUID actorId,
                                      String cursor, Instant from, Instant to, String categories, UUID encounterId,
                                      boolean patientAudience, int limit) {
+        return query(tenantId, patientIds, hospitalIds, actorId, cursor, from, to, categories, encounterId, patientAudience, limit, null);
+    }
+
+    public static HistoryQuery query(UUID tenantId, List<UUID> patientIds, List<UUID> hospitalIds, UUID actorId,
+                                     String cursor, Instant from, Instant to, String categories, UUID encounterId,
+                                     boolean patientAudience, int limit, UUID admissionId) {
         return new HistoryQuery(tenantId, patientIds, hospitalIds, actorId, HistoryCursor.decode(cursor), from, to,
-                categories(categories), encounterId, patientAudience, limit);
+                categories(categories), encounterId, patientAudience, limit, admissionId);
     }
 
     /** Comma-separated categories, unknown values ignored (so an older service never fails a newer client). */

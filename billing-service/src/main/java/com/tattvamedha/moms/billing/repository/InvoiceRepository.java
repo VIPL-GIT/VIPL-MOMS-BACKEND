@@ -25,4 +25,6 @@ public interface InvoiceRepository extends JpaRepository<Invoice, UUID>, JpaSpec
     @Query("select i from Invoice i where i.id = :id and i.tenantId = :t and i.hospitalId = :h")
     Optional<Invoice> lockById(@Param("id") UUID id, @Param("t") UUID t, @Param("h") UUID h);
     List<Invoice> findByTenantIdAndHospitalIdAndAdmissionId(UUID t, UUID h, UUID admissionId);
+
+    List<Invoice> findByAccountIdOrderByCreatedAtAsc(UUID accountId);
 }

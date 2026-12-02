@@ -33,12 +33,37 @@ public class InternalClinicianController {
     private final StaffRepository staff;
     private final StaffHospitalAssignmentRepository hospitalAssignments;
     private final StaffDepartmentAssignmentRepository departmentAssignments;
+    private final com.tattvamedha.moms.administration.repository.StaffProfessionalProfileRepository profiles;
 
     public InternalClinicianController(StaffRepository staff, StaffHospitalAssignmentRepository hospitalAssignments,
-                                       StaffDepartmentAssignmentRepository departmentAssignments) {
+                                       StaffDepartmentAssignmentRepository departmentAssignments,
+                                       com.tattvamedha.moms.administration.repository.StaffProfessionalProfileRepository profiles) {
         this.staff = staff;
         this.hospitalAssignments = hospitalAssignments;
         this.departmentAssignments = departmentAssignments;
+        this.profiles = profiles;
+    }
+
+    /**
+     * Phase 23: what a signed clinical document prints under the doctor's name — specialty and professional
+     * registration, as recorded in the staff's professional profile (nothing is invented when it is missing).
+     */
+    @GetMapping("/{staffId}/signature-block")
+    @PreAuthorize("hasAuthority('internal.service')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<SignatureBlock> signatureBlock(@PathVariable UUID staffId, @RequestParam UUID tenantId) {
+        Staff s = staff.findByIdAndDeletedFalse(staffId).orElse(null);
+        if (s == null || !Objects.equals(s.getTenantId(), tenantId)) {
+            return ResponseEntity.notFound().build();
+        }
+        var p = profiles.findByStaffId(staffId).orElse(null);
+        return ResponseEntity.ok(new SignatureBlock(s.getId(), s.getDisplayName(), s.getStaffType().name(),
+                p == null ? null : p.getPrimarySpecialty(), p == null ? null : p.getRegistrationCouncil(),
+                p == null ? null : p.getRegistrationNumber(), p != null && p.isVerified()));
+    }
+
+    public record SignatureBlock(UUID staffId, String displayName, String staffType, String specialty, String registrationCouncil,
+                                 String registrationNumber, boolean registrationVerified) {
     }
 
     @GetMapping("/{staffId}")

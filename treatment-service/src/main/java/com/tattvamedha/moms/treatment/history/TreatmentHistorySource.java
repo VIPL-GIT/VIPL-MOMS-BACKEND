@@ -76,11 +76,28 @@ public class TreatmentHistorySource {
                    initcap(lower(replace(o.order_type, '_', ' '))) || ' ordered: ' || o.service_name, o.status <> 'CANCELLED'
             FROM clinical_orders o JOIN encounters e ON e.id = o.encounter_id WHERE /*SCOPE:o:ordered_by*/
             UNION ALL
-            SELECT 'REFERRAL:' || r.id, 'REFERRAL_CREATED', 'REFERRAL', r.patient_id, e.patient_name, r.hospital_id, r.encounter_id, e.admission_id,
-                   e.doctor_id, e.doctor_name, 'REFERRING', r.created_at, r.created_at, r.status::text, 'Referral', r.id,
-                   CASE WHEN r.referral_type = 'EXTERNAL' THEN 'Referred to ' || COALESCE(r.external_facility, 'another facility')
-                        ELSE 'Internal referral' END || ' — ' || e.doctor_name, TRUE
+            SELECT 'REFERRAL:' || r.id, CASE WHEN r.admission_id IS NOT NULL THEN 'CONSULTATION_REQUESTED' ELSE 'REFERRAL_CREATED' END,
+                   'REFERRAL', r.patient_id, e.patient_name, r.hospital_id, r.encounter_id, COALESCE(r.admission_id, e.admission_id),
+                   COALESCE(r.referring_doctor_id, e.doctor_id), COALESCE(r.referring_doctor_name, e.doctor_name), 'REFERRING',
+                   r.created_at, r.created_at, r.status::text, 'Referral', r.id,
+                   CASE WHEN r.admission_id IS NOT NULL THEN 'Specialist consultation requested: ' || COALESCE(r.to_department_name, 'specialist')
+                             || COALESCE(' (' || r.to_doctor_name || ')', '')
+                        WHEN r.referral_type = 'EXTERNAL' THEN 'Referred to ' || COALESCE(r.external_facility, 'another facility')
+                        ELSE 'Internal referral' END || ' — ' || COALESCE(r.referring_doctor_name, e.doctor_name), TRUE
             FROM referrals r JOIN encounters e ON e.id = r.encounter_id WHERE /*SCOPE:r*/
+            UNION ALL
+            SELECT 'CONSULTATION_DONE:' || r.id, 'CONSULTATION_COMPLETED', 'REFERRAL', r.patient_id, r.patient_name, r.hospital_id,
+                   r.seen_encounter_id, r.admission_id, r.to_doctor_id, r.to_doctor_name, 'CONSULTANT', r.completed_at, r.completed_at,
+                   r.status::text, 'Referral', r.id,
+                   'Specialist consultation completed: ' || COALESCE(r.to_department_name, 'specialist') || ' — ' || COALESCE(r.to_doctor_name, ''), TRUE
+            FROM referrals r WHERE /*SCOPE:r:to_doctor_id*/ AND r.admission_id IS NOT NULL AND r.status = 'COMPLETED'
+            UNION ALL
+            SELECT 'PROBLEM:' || p.id, CASE WHEN p.status = 'ACTIVE' THEN 'PROBLEM_ADDED' ELSE 'PROBLEM_' || p.status END,
+                   'DIAGNOSIS', p.patient_id, NULL, p.hospital_id, p.encounter_id, p.admission_id, p.recorded_by, p.recorded_by_name,
+                   'DIAGNOSING', p.recorded_at, p.created_at, p.status, 'AdmissionProblem', p.id,
+                   initcap(lower(p.classification)) || ' problem: ' || p.description || COALESCE(' (' || p.code || ')', '')
+                     || CASE WHEN p.status = 'ACTIVE' THEN '' ELSE ' — ' || lower(replace(p.status, '_', ' ')) END, FALSE
+            FROM admission_problems p WHERE /*SCOPE:p:recorded_by*/
             UNION ALL
             SELECT 'SURGERY:' || s.id,
                    CASE WHEN s.status = 'COMPLETED' THEN 'SURGERY_COMPLETED' WHEN s.status = 'CANCELLED' THEN 'SURGERY_CANCELLED'

@@ -116,10 +116,32 @@ public class AdmissionWorkflowController {
         return ApiResponse.ok(admissions.list(status, wardId, patientId, q, mine, page, size));
     }
 
+    /** Phase 23 (records-service only): the whole admission record for a discharge summary. */
+    @GetMapping("/internal/summary-source/{id}")
+    @PreAuthorize("hasAuthority('internal.service')")
+    public ApiResponse<AdmissionDetail> summarySource(@PathVariable UUID id) {
+        return ApiResponse.ok(admissions.get(id));
+    }
+
+    /** Phase 24 (billing-service only): bed stays for room charges. */
+    @GetMapping("/internal/occupancy/{id}")
+    @PreAuthorize("hasAuthority('internal.service')")
+    public ApiResponse<AdmissionService.Occupancy> occupancy(@PathVariable UUID id) {
+        return ApiResponse.ok(admissions.occupancy(id));
+    }
+
     @GetMapping("/admissions/{id}")
     @PreAuthorize(READ)
     public ApiResponse<AdmissionDetail> get(@PathVariable UUID id) {
         return ApiResponse.ok(admissions.get(id));
+    }
+
+    @PutMapping("/admissions/{id}")
+    @Operation(summary = "Correct the details of an admitted patient; every changed field is kept in the change history")
+    @PreAuthorize("hasAuthority('admission.update')")
+    public ApiResponse<AdmissionDetail> update(@PathVariable UUID id,
+                                               @Valid @RequestBody com.tattvamedha.moms.admission.dto.AdmissionDtos.UpdateAdmissionRequest request) {
+        return ApiResponse.ok("ADMISSION_UPDATED", "Admission details updated", admissions.update(id, request));
     }
 
     @PostMapping("/admissions/{id}/transfer")
@@ -134,8 +156,39 @@ public class AdmissionWorkflowController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("OBSERVATION_RECORDED", "Observation recorded", admissions.observe(id, request)));
     }
 
-    @PostMapping("/admissions/{id}/rounds")
+    @PostMapping("/admissions/round-overview")
+    @Operation(summary = "Last round, next review and latest observations for a list of admissions (doctor's ward rounds)")
+    @PreAuthorize("hasAuthority('admission.read')")
+    public ApiResponse<List<com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundOverview>> roundOverview(
+            @Valid @RequestBody com.tattvamedha.moms.admission.dto.AdmissionDtos.AdmissionIdList request) {
+        return ApiResponse.ok(admissions.roundOverview(request.admissionIds()));
+    }
+
+    @GetMapping("/admissions/rounds/awaiting-my-confirmation")
+    @Operation(summary = "Rounds written down for the signed-in doctor that still need their confirmation")
     @PreAuthorize("hasAuthority('treatment.encounter.manage')")
+    public ApiResponse<List<com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundAwaitingConfirmation>> roundsAwaitingConfirmation() {
+        return ApiResponse.ok(admissions.roundsAwaitingMyConfirmation());
+    }
+
+    @PostMapping("/admissions/{id}/rounds/{roundId}/confirm")
+    @Operation(summary = "The doctor confirms a round that was written down for them")
+    @PreAuthorize("hasAuthority('treatment.encounter.manage')")
+    public ApiResponse<AdmissionDetail> confirmRound(@PathVariable UUID id, @PathVariable UUID roundId) {
+        return ApiResponse.ok("ROUND_CONFIRMED", "Round confirmed", admissions.confirmRound(id, roundId));
+    }
+
+    @PostMapping("/admissions/{id}/rounds/{roundId}/addenda")
+    @Operation(summary = "Add a correction or addition to a round (the round itself is never edited)")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'admission.round.record_for_doctor')")
+    public ApiResponse<AdmissionDetail> roundAddendum(@PathVariable UUID id, @PathVariable UUID roundId,
+                                                      @Valid @RequestBody com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundAddendumRequest request) {
+        return ApiResponse.ok("ROUND_ADDENDUM_ADDED", "Addendum added", admissions.addRoundAddendum(id, roundId, request.note()));
+    }
+
+    @PostMapping("/admissions/{id}/rounds")
+    @Operation(summary = "Record a ward round: the doctor who saw the patient, when, findings and instructions")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'admission.round.record_for_doctor')")
     public ResponseEntity<ApiResponse<DoctorRoundResponse>> round(@PathVariable UUID id, @Valid @RequestBody RoundRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created("ROUND_RECORDED", "Doctor round recorded", admissions.round(id, request)));
     }

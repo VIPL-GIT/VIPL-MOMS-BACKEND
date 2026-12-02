@@ -91,4 +91,58 @@ public class Invoice extends HospitalScopedEntity {
 
     @Column(name = "notes", length = 1000)
     private String notes;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "payer_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal payerAmount = BigDecimal.ZERO;
+
+    @Column(name = "patient_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal patientAmount = BigDecimal.ZERO;
+
+    @Column(name = "payer_settled_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal payerSettledAmount = BigDecimal.ZERO;
+
+    @Column(name = "credit_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal creditAmount = BigDecimal.ZERO;
+
+    @Column(name = "cgst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "sgst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "igst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal igstAmount = BigDecimal.ZERO;
+
+    @Column(name = "discount_status", nullable = false, length = 20)
+    private String discountStatus = "NONE";
+
+    @Column(name = "discount_percent")
+    private BigDecimal discountPercent;
+
+    @Column(name = "discount_requested_amount")
+    private BigDecimal discountRequestedAmount;
+
+    @Column(name = "discount_requested_reason", length = 500)
+    private String discountRequestedReason;
+
+    @Column(name = "discount_requested_by")
+    private UUID discountRequestedBy;
+
+    @Column(name = "discount_requested_at")
+    private Instant discountRequestedAt;
+
+    @Column(name = "discount_approved_at")
+    private Instant discountApprovedAt;
+
+    @Column(name = "discount_approval_permission", length = 80)
+    private String discountApprovalPermission;
+
+    @Column(name = "discount_rejection_reason", length = 500)
+    private String discountRejectionReason;
+
+    @Column(name = "final_bill", nullable = false)
+    private boolean finalBill;
 }

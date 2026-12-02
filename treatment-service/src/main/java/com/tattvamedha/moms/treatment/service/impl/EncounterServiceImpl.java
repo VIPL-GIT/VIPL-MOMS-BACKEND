@@ -149,6 +149,16 @@ public class EncounterServiceImpl implements EncounterService {
     private final ChargePublisher charges;
     private final IdempotencyGuard idempotency;
 
+    /** Phase 25: care-team rules for inpatients, hospital consultation policy, admission problems. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.treatment.careteam.InpatientAccess inpatientAccess;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.treatment.careteam.ConsultationPolicyService consultationPolicies;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.treatment.repository.AdmissionProblemRepository admissionProblems;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     /** Phase 21: reads diagnostic packages from the service catalogue (optional for unit tests). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.tattvamedha.moms.common.client.InternalServiceClient catalogue;
@@ -232,6 +242,10 @@ public class EncounterServiceImpl implements EncounterService {
         }
         if (request.admissionId() != null) {
             references.admissionForPatient(scope, request.admissionId(), patient.patientId());
+            if (inpatientAccess != null && request.encounterType() == EncounterType.IPD) {
+                // Phase 25: the doctor of an inpatient encounter must be on the admission's care team.
+                inpatientAccess.requireDoctor(scope, request.admissionId(), doctorId);
+            }
         }
 
         Encounter e = new Encounter();
@@ -650,7 +664,13 @@ public class EncounterServiceImpl implements EncounterService {
             throw new BusinessRuleException("ORDER_SERVICE_MISMATCH",
                     "'" + service.serviceName() + "' cannot be ordered as a " + r.orderType().name().toLowerCase() + " order.");
         }
-        return orderMapper.toResponse(placeOne(scope, e, r.orderType(), service, r.priority(), r.clinicalNotes(), true, null));
+        assertMayOrder(scope, e);
+        UUID problemId = problemFor(scope, e, r.problemId());
+        String duplicateReason = duplicateCheck(scope, e, service, r);
+        ClinicalOrder placed = placeOne(scope, e, r.orderType(), service, r.priority(), r.clinicalNotes(), true, null);
+        placed.setProblemId(problemId);
+        placed.setDuplicateReason(duplicateReason);
+        return orderMapper.toResponse(placed);
     }
 
     /**
@@ -675,6 +695,7 @@ public class EncounterServiceImpl implements EncounterService {
         o.setClinicalNotes(clinicalNotes);
         o.setOrderedBy(scope.actor().staffId() != null ? scope.actor().staffId() : scope.actor().userId());
         o.setOrderedAt(Instant.now());
+        o.setOrderedByName(scope.actor().serviceAccount() ? e.getDoctorName() : com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
         orders.save(o);
 
         // Route to the fulfilling department.
@@ -874,6 +895,8 @@ public class EncounterServiceImpl implements EncounterService {
         }
         ClinicianRef prescriber = references.clinician(scope, actor.staffId(), null, PRESCRIBERS);
         assertTreatingClinician(actor, e);
+        assertMayOrder(scope, e);
+        UUID problemId = problemFor(scope, e, r.problemId());
 
         // Resolve every medicine from the formulary; reject duplicates.
         Map<UUID, MedicineRef> medicines = new LinkedHashMap<>();
@@ -882,6 +905,21 @@ public class EncounterServiceImpl implements EncounterService {
                 throw new BusinessRuleException("DUPLICATE_MEDICINE", "A medicine appears more than once on the prescription.");
             }
             medicines.put(item.medicineId(), safety.medicine(scope, item.medicineId()));
+        }
+        if (e.getAdmissionId() != null && !Boolean.TRUE.equals(r.confirmDuplicate())) {
+            // Phase 25: another active order for the same medicine on this admission (any prescriber) is flagged.
+            Instant now = Instant.now();
+            List<String> same = prescriptionItems.allForAdmissions(scope.tenantId(), scope.hospitalId(), List.of(e.getAdmissionId()), List.of(e.getId()))
+                    .stream()
+                    .filter(i -> medicines.containsKey(i.getMedicineId()) && i.getDiscontinuedAt() == null
+                            && !actor.staffId().equals(i.getPrescription().getPrescriberId())
+                            && i.getPrescription().getStatus() != PrescriptionStatus.CANCELLED
+                            && (i.getStopAt() == null || i.getStopAt().isAfter(now)))
+                    .map(i -> i.getMedicineName() + " (" + i.getPrescription().getPrescriberName() + ")").distinct().toList();
+            if (!same.isEmpty()) {
+                throw new DuplicateResourceException("POSSIBLE_DUPLICATE_MEDICINE", "Already active on this admission: "
+                        + String.join(", ", same) + ". Review the shared medication list; to prescribe anyway, confirm.");
+            }
         }
 
         // Allergy safety check (records-service). Fail closed unless the prescriber records an override reason.
@@ -921,6 +959,7 @@ public class EncounterServiceImpl implements EncounterService {
         p.setIssuedAt(Instant.now());
         p.setNotes(r.notes());
         p.setAllergyOverrideReason(override ? r.allergyOverrideReason() : null);
+        p.setProblemId(problemId);
         prescriptions.save(p);
         if (alerts != null) {
             alerts.toPatient(scope.tenantId(), scope.hospitalId(), "PRESCRIPTION_READY", "prescription-ready:" + p.getId(),
@@ -1066,15 +1105,94 @@ public class EncounterServiceImpl implements EncounterService {
     }
 
     /** Clinical documentation is restricted to the treating clinician unless the user holds an override privilege. */
-    private static void assertTreatingClinician(CurrentActor actor, Encounter e) {
-        if (actor.staffId() != null && actor.staffId().equals(e.getDoctorId())) {
+    private void assertTreatingClinician(CurrentActor actor, Encounter e) {
+        if (actor.has("treatment.encounter.override") || actor.serviceAccount()) {
             return;
         }
-        if (actor.has("treatment.encounter.override") || actor.serviceAccount()) {
+        if (actor.staffId() != null && actor.staffId().equals(e.getDoctorId())) {
+            // Phase 25: on an open admission the doctor must still be on the care team (expired access ends here).
+            if (e.getAdmissionId() != null && inpatientAccess != null) {
+                var access = inpatientAccess.access(scopes.hospitalScope(), e.getAdmissionId());
+                if (access.admissionActive() && !access.member()) {
+                    throw new ScopeViolationException("NOT_ON_CARE_TEAM",
+                            "Your access to this inpatient has ended. Ask the attending doctor to add you to the care team again.");
+                }
+            }
             return;
         }
         throw new ScopeViolationException("NOT_TREATING_CLINICIAN",
                 "Only the treating doctor can document this encounter.");
+    }
+
+    /** Phase 25: in hospitals where consultants only recommend, a consultant-only member cannot order or prescribe. */
+    private void assertMayOrder(Scope scope, Encounter e) {
+        if (e.getAdmissionId() == null || inpatientAccess == null || consultationPolicies == null
+                || scope.actor().serviceAccount() || scope.actor().has("treatment.encounter.override")) {
+            return;
+        }
+        if (!consultationPolicies.effective(scope.tenantId(), scope.hospitalId()).recommendOnly()) {
+            return;
+        }
+        var access = inpatientAccess.access(scope, e.getAdmissionId());
+        if (access.consultantOnly()) {
+            throw new ScopeViolationException("CONSULTANT_MAY_ONLY_RECOMMEND",
+                    "In this hospital consultants recommend; the attending doctor places the orders. Add it to your recommendations.");
+        }
+    }
+
+    /** Phase 25: the problem an order / prescription is for must be an active problem of the same admission. */
+    private UUID problemFor(Scope scope, Encounter e, UUID problemId) {
+        if (problemId == null) {
+            return null;
+        }
+        if (admissionProblems == null || e.getAdmissionId() == null) {
+            throw new BusinessRuleException("PROBLEM_NOT_ON_ADMISSION", "Problems can be linked only to inpatient orders.");
+        }
+        var problem = admissionProblems.findByIdAndTenantIdAndHospitalId(problemId, scope.tenantId(), scope.hospitalId())
+                .filter(x -> x.getAdmissionId().equals(e.getAdmissionId()))
+                .orElseThrow(() -> new BusinessRuleException("PROBLEM_NOT_ON_ADMISSION", "That problem is not on this admission."));
+        if (!"ACTIVE".equals(problem.getStatus())) {
+            throw new BusinessRuleException("PROBLEM_NOT_ACTIVE", "That problem is no longer active.");
+        }
+        return problem.getId();
+    }
+
+    /**
+     * Phase 25: the same test ordered again on the admission while one is open, or resulted within the hospital's
+     * window, needs confirmation with a reason (never a hard block). Serialised per admission and service so two doctors
+     * ordering the same test at the same moment both see each other's order.
+     */
+    private String duplicateCheck(Scope scope, Encounter e, PriceRef service, PlaceOrderRequest r) {
+        if (e.getAdmissionId() == null) {
+            return null;
+        }
+        entityManager.createNativeQuery("SELECT CAST(pg_advisory_xact_lock(hashtext(?1)) AS text)")
+                .setParameter(1, "order:" + e.getAdmissionId() + ":" + service.serviceId()).getSingleResult();
+        int windowHours = consultationPolicies == null ? 24 : consultationPolicies.effective(scope.tenantId(), scope.hospitalId()).duplicateWindowHours();
+        Instant since = Instant.now().minus(java.time.Duration.ofHours(windowHours));
+        @SuppressWarnings("unchecked")
+        List<Object[]> found = entityManager.createNativeQuery("""
+                SELECT o.order_number, coalesce(o.ordered_by_name, e.doctor_name), o.status, o.ordered_at
+                FROM clinical_orders o JOIN encounters e ON e.id = o.encounter_id
+                WHERE o.tenant_id = ?1 AND o.hospital_id = ?2 AND e.admission_id = ?3 AND o.service_id = ?4
+                  AND (o.status IN ('ORDERED', 'IN_PROGRESS') OR (o.status = 'COMPLETED' AND o.ordered_at >= ?5))
+                ORDER BY o.ordered_at DESC""")
+                .setParameter(1, scope.tenantId()).setParameter(2, scope.hospitalId()).setParameter(3, e.getAdmissionId())
+                .setParameter(4, service.serviceId()).setParameter(5, java.sql.Timestamp.from(since)).getResultList();
+        if (found.isEmpty()) {
+            return null;
+        }
+        boolean confirmed = Boolean.TRUE.equals(r.confirmDuplicate());
+        String reason = r.duplicateReason() == null ? null : r.duplicateReason().trim();
+        if (!confirmed || reason == null || reason.isEmpty()) {
+            Object[] f = found.get(0);
+            throw new DuplicateResourceException("POSSIBLE_DUPLICATE_ORDER", service.serviceName() + " is already " + (
+                    "COMPLETED".equals(String.valueOf(f[2])) ? "resulted" : "ordered") + " on this admission (" + f[0] + " by " + f[1]
+                    + "). To order it again, confirm and give a reason.");
+        }
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "DUPLICATE_ORDER_CONFIRMED", "Encounter",
+                e.getId(), e.getPatientId(), service.serviceCode());
+        return reason;
     }
 
     @SuppressWarnings("unused")

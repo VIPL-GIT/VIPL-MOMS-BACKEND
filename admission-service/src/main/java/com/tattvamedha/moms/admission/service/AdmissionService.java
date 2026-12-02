@@ -7,6 +7,10 @@ import com.tattvamedha.moms.admission.dto.AdmissionDtos.InitiateDischargeRequest
 import com.tattvamedha.moms.admission.dto.AdmissionDtos.ObservationRequest;
 import com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundRequest;
 import com.tattvamedha.moms.admission.dto.AdmissionDtos.TransferRequest;
+import com.tattvamedha.moms.admission.dto.AdmissionDtos.UpdateAdmissionRequest;
+import com.tattvamedha.moms.admission.dto.AdmissionDtos.AdmissionChangeResponse;
+import com.tattvamedha.moms.admission.entity.AdmissionChange;
+import com.tattvamedha.moms.admission.repository.AdmissionChangeRepository;
 import com.tattvamedha.moms.admission.dto.response.AdmissionResponse;
 import com.tattvamedha.moms.admission.dto.response.DoctorRoundResponse;
 import com.tattvamedha.moms.admission.dto.response.NursingObservationResponse;
@@ -37,6 +41,11 @@ import com.tattvamedha.moms.common.exception.BusinessRuleException;
 import com.tattvamedha.moms.common.exception.DuplicateResourceException;
 import com.tattvamedha.moms.common.exception.InvalidStateTransitionException;
 import com.tattvamedha.moms.common.exception.ResourceNotFoundException;
+import com.tattvamedha.moms.common.exception.ScopeViolationException;
+import com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundAddendumResponse;
+import com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundAwaitingConfirmation;
+import com.tattvamedha.moms.admission.entity.DoctorRoundAddendum;
+import com.tattvamedha.moms.admission.repository.DoctorRoundAddendumRepository;
 import com.tattvamedha.moms.common.numbering.DocumentNumberService;
 import com.tattvamedha.moms.common.outbox.ChargePublisher;
 import com.tattvamedha.moms.common.outbox.ChargePublisher.ChargeRequest;
@@ -76,6 +85,9 @@ public class AdmissionService {
     private WristbandService wristbandService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private NursingService nursingService;
+    /** Phase 25: who is responsible for the patient; clinical writes need membership. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CareTeamService careTeam;
 
     static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
     private static final List<String> DOCTORS = List.of("DOCTOR");
@@ -97,6 +109,15 @@ public class AdmissionService {
     private final DocumentNumberService numbers;
     private final AuditPublisher audit;
     private final ChargePublisher charges;
+    private final AdmissionChangeRepository changes;
+    private final DoctorRoundAddendumRepository addenda;
+
+    /**
+     * Phase 24: room charges are computed by billing from bed occupancy. The old per-day posting from this service is
+     * kept only behind this switch for hospitals that have not moved yet (default off).
+     */
+    @org.springframework.beans.factory.annotation.Value("${moms.admission.legacy-bed-charges:false}")
+    private boolean legacyBedCharges;
 
     @Transactional
     public AdmissionDetail admit(AdmitRequest r) {
@@ -105,7 +126,7 @@ public class AdmissionService {
             throw new DuplicateResourceException("PATIENT_ALREADY_ADMITTED", "This patient already has an active admission.");
         }
         var patient = references.activePatient(scope, r.patientId());
-        references.activeDepartment(scope, r.departmentId());
+        var admitDepartment = references.activeDepartment(scope, r.departmentId());
         var admitting = references.clinician(scope, r.admittingDoctorId(), r.departmentId(), DOCTORS);
         var attending = r.attendingDoctorId() == null || r.attendingDoctorId().equals(r.admittingDoctorId())
                 ? admitting : references.clinician(scope, r.attendingDoctorId(), r.departmentId(), DOCTORS);
@@ -140,10 +161,18 @@ public class AdmissionService {
         a.setBillingClearance(false);
         admissions.saveAndFlush(a);
         beds.occupy(scope, a, bed, "Admission");
+        if (careTeam != null) {
+            careTeam.seed(scope, a, admitDepartment == null ? null : admitDepartment.name());
+        }
         if (r.emergencyVisitId() != null) {
             emergency.markAdmitted(scope, r.emergencyVisitId(), a.getId());
         }
-        postBedChargeFor(scope, a, LocalDate.now(ZONE));
+        if (legacyBedCharges) {
+            postBedChargeFor(scope, a, LocalDate.now(ZONE));
+        } else {
+            charges.openAdmissionAccount(scope.tenantId(), scope.hospitalId(), a.getId(), a.getPatientId(), a.getPatientName(),
+                    a.getPatientUhid(), a.getAdmittedAt());
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "PATIENT_ADMITTED", "Admission",
                 a.getId(), a.getPatientId(), bed.getWard().getCode() + "/" + bed.getBedNumber());
         log.info("Patient admitted admissionId={} number={} bed={}", a.getId(), a.getAdmissionNumber(), bed.getBedNumber());
@@ -184,6 +213,118 @@ public class AdmissionService {
         return detail(a);
     }
 
+    /** Readable names of the editable fields (the change history and the patient timeline use them). */
+    static final java.util.Map<String, String> FIELD_LABELS = java.util.Map.of(
+            "ATTENDING_DOCTOR", "Attending doctor", "DEPARTMENT", "Department", "ADMISSION_TYPE", "Admission type",
+            "ADMISSION_SOURCE", "Admission source", "PROVISIONAL_DIAGNOSIS", "Provisional diagnosis",
+            "EXPECTED_DISCHARGE_DATE", "Expected discharge date");
+
+    /**
+     * Phase 22c: correct the details of an admitted patient. Only fields whose value differs are changed; each one is
+     * kept in the change history with its old and new value, the reason and who changed it.
+     */
+    @Transactional
+    public AdmissionDetail update(UUID admissionId, UpdateAdmissionRequest r) {
+        Scope scope = scopes.hospitalScope();
+        Admission a = lock(scope, admissionId);
+        if (a.getStatus() != AdmissionStatus.ADMITTED) {
+            throw new InvalidStateTransitionException("ADMISSION_NOT_EDITABLE",
+                    "Admission details can be changed only while the patient is admitted (not after discharge has started).");
+        }
+        String diagnosis = r.provisionalDiagnosis().trim();
+        boolean departmentChanged = !r.departmentId().equals(a.getDepartmentId());
+        boolean doctorChanged = !r.attendingDoctorId().equals(a.getAttendingDoctorId());
+        boolean dateChanged = !java.util.Objects.equals(r.expectedDischargeDate(), a.getExpectedDischargeDate());
+        if (!departmentChanged && !doctorChanged && r.admissionType() == a.getAdmissionType()
+                && r.admissionSource() == a.getAdmissionSource() && diagnosis.equals(a.getProvisionalDiagnosis()) && !dateChanged) {
+            throw new BusinessRuleException("NO_CHANGES", "Nothing was changed.");
+        }
+        if (dateChanged && r.expectedDischargeDate() != null && r.expectedDischargeDate().isBefore(LocalDate.now(ZONE))) {
+            throw new BusinessRuleException("EXPECTED_DISCHARGE_IN_PAST", "Expected discharge date cannot be in the past.");
+        }
+        UUID group = UUID.randomUUID();
+        Instant now = Instant.now();
+        List<AdmissionChange> rows = new java.util.ArrayList<>();
+        java.util.function.BiConsumer<String, String[]> record = (field, values) -> {
+            AdmissionChange c = new AdmissionChange();
+            c.setTenantId(scope.tenantId());
+            c.setHospitalId(scope.hospitalId());
+            c.setAdmissionId(a.getId());
+            c.setChangeGroup(group);
+            c.setField(field);
+            c.setOldValue(values[0]);
+            c.setNewValue(values[1]);
+            c.setReason(r.reason().trim());
+            c.setChangedBy(scope.actor().staffId() != null ? scope.actor().staffId() : scope.actor().userId());
+            c.setChangedByName(com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
+            c.setChangedAt(now);
+            rows.add(c);
+        };
+        if (departmentChanged) {
+            var department = references.activeDepartment(scope, r.departmentId());
+            record.accept("DEPARTMENT", new String[]{departmentName(a.getTenantId(), a.getHospitalId(), a.getDepartmentId()), department.name()});
+        }
+        if (departmentChanged || doctorChanged) {
+            // The attending doctor (new, or the current one when only the department changes) must work in the department.
+            var attending = references.clinician(scope, r.attendingDoctorId(), r.departmentId(), DOCTORS);
+            if (doctorChanged) {
+                record.accept("ATTENDING_DOCTOR", new String[]{a.getAttendingDoctorName(), attending.displayName()});
+            }
+            a.setAttendingDoctorId(attending.staffId());
+            a.setAttendingDoctorName(attending.displayName());
+            a.setDepartmentId(r.departmentId());
+        }
+        if (r.admissionType() != a.getAdmissionType()) {
+            record.accept("ADMISSION_TYPE", new String[]{a.getAdmissionType().name(), r.admissionType().name()});
+            a.setAdmissionType(r.admissionType());
+        }
+        if (r.admissionSource() != a.getAdmissionSource()) {
+            record.accept("ADMISSION_SOURCE", new String[]{a.getAdmissionSource().name(), r.admissionSource().name()});
+            a.setAdmissionSource(r.admissionSource());
+        }
+        if (!diagnosis.equals(a.getProvisionalDiagnosis())) {
+            record.accept("PROVISIONAL_DIAGNOSIS", new String[]{a.getProvisionalDiagnosis(), diagnosis});
+            a.setProvisionalDiagnosis(diagnosis);
+        }
+        if (dateChanged) {
+            record.accept("EXPECTED_DISCHARGE_DATE", new String[]{
+                    a.getExpectedDischargeDate() == null ? null : a.getExpectedDischargeDate().toString(),
+                    r.expectedDischargeDate() == null ? null : r.expectedDischargeDate().toString()});
+            a.setExpectedDischargeDate(r.expectedDischargeDate());
+        }
+        admissions.saveAndFlush(a);
+        changes.saveAll(rows);
+        if (doctorChanged && careTeam != null) {
+            careTeam.attendingChanged(scope, a, departmentName(a.getTenantId(), a.getHospitalId(), a.getDepartmentId()), r.reason().trim());
+        }
+        // Field names only: the audit trail carries no clinical text.
+        String fields = String.join(", ", rows.stream().map(AdmissionChange::getField).toList());
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "ADMISSION_UPDATED", "Admission",
+                a.getId(), a.getPatientId(), fields);
+        log.info("Admission updated admissionId={} fields={}", a.getId(), fields);
+        return detail(a);
+    }
+
+    /** Name of a department for display; the department may since have been deactivated. */
+    private String departmentName(UUID tenantId, UUID hospitalId, UUID departmentId) {
+        if (departmentId == null) {
+            return null;
+        }
+        try {
+            var found = client.getOptional("department-service", "/internal/departments/" + departmentId, tenantId,
+                    hospitalId, new ParameterizedTypeReference<ReferenceDataClient.DepartmentRef>() { });
+            return found == null ? null : found.map(ReferenceDataClient.DepartmentRef::name).orElse(null);
+        } catch (RuntimeException e) {
+            log.debug("Department name unavailable departmentId={}", departmentId);
+            return null;
+        }
+    }
+
+    private static AdmissionChangeResponse toChange(AdmissionChange c) {
+        return new AdmissionChangeResponse(c.getId(), c.getChangeGroup(), c.getField(), FIELD_LABELS.getOrDefault(c.getField(), c.getField()),
+                c.getOldValue(), c.getNewValue(), c.getReason(), c.getChangedBy(), c.getChangedByName(), c.getChangedAt());
+    }
+
     @Transactional
     public NursingObservationResponse observe(UUID admissionId, ObservationRequest r) {
         Scope scope = scopes.hospitalScope();
@@ -207,27 +348,219 @@ public class AdmissionService {
         return observationMapper.toResponse(o);
     }
 
+    /** Lets ward staff write a round down for the doctor who saw the patient (the doctor then confirms it). */
+    public static final String RECORD_FOR_DOCTOR = "admission.round.record_for_doctor";
+    private static final String DOCTOR_NOTES = "treatment.encounter.manage";
+    private static final java.time.Duration LATE_ENTRY_LIMIT = java.time.Duration.ofHours(48);
+
+    /**
+     * Phase 22d: a ward round by any doctor of the hospital. The record keeps which doctor saw the patient and in what
+     * capacity (attending, admitting or another doctor), when, their findings and instructions, and who wrote the
+     * entry. A round written down for a doctor by someone else awaits that doctor's confirmation.
+     */
     @Transactional
     public DoctorRoundResponse round(UUID admissionId, RoundRequest r) {
         Scope scope = scopes.hospitalScope();
         Admission a = active(scope, admissionId);
-        if (scope.actor().staffId() == null) {
-            throw new BusinessRuleException("DOCTOR_REQUIRED", "Doctor rounds must be recorded by a doctor.");
+        UUID me = scope.actor().staffId();
+        boolean self = r.doctorId() == null || r.doctorId().equals(me);
+        ReferenceDataClient.ClinicianRef doctor;
+        if (self) {
+            if (me == null || !scope.actor().has(DOCTOR_NOTES)) {
+                throw new BusinessRuleException("DOCTOR_REQUIRED",
+                        "Choose the doctor who saw the patient. Only a doctor can record a round under their own name.");
+            }
+            doctor = references.clinician(scope, me, null, DOCTORS);
+            if (careTeam != null) {
+                careTeam.requireMember(scope, a, me, true);
+            }
+        } else {
+            if (!scope.actor().has(RECORD_FOR_DOCTOR)) {
+                throw new ScopeViolationException("ROUND_FOR_DOCTOR_NOT_ALLOWED",
+                        "You can record rounds only under your own name.");
+            }
+            if (nursingService != null) {
+                nursingService.requireCareAccess(scope, a); // ward staff write rounds down only for wards they are on duty for
+            }
+            doctor = references.clinician(scope, r.doctorId(), null, DOCTORS);
+            if (careTeam != null) {
+                careTeam.requireMember(scope, a, r.doctorId(), false);
+            }
         }
-        var doctor = references.clinician(scope, scope.actor().staffId(), null, DOCTORS);
+        Instant now = Instant.now();
+        Instant seenAt = r.seenAt() == null ? now : r.seenAt();
+        if (seenAt.isAfter(now.plusSeconds(120))) {
+            throw new BusinessRuleException("ROUND_IN_FUTURE", "The time the doctor saw the patient cannot be in the future.");
+        }
+        if (seenAt.isBefore(a.getAdmittedAt())) {
+            throw new BusinessRuleException("ROUND_BEFORE_ADMISSION", "The round cannot be before the admission.");
+        }
+        if (seenAt.isBefore(now.minus(LATE_ENTRY_LIMIT))) {
+            throw new BusinessRuleException("ROUND_TOO_OLD",
+                    "Rounds can be entered up to 48 hours late. For an older round, add an addendum to a recorded round.");
+        }
+        if (r.nextReviewAt() != null && (!r.nextReviewAt().isAfter(seenAt) || r.nextReviewAt().isAfter(seenAt.plus(java.time.Duration.ofDays(30))))) {
+            throw new BusinessRuleException("NEXT_REVIEW_INVALID", "Next review must be after the round and within 30 days.");
+        }
+        if (r.startedAt() != null && (r.startedAt().isAfter(now.plusSeconds(120)) || r.startedAt().isBefore(a.getAdmittedAt())
+                || r.startedAt().isBefore(now.minus(LATE_ENTRY_LIMIT)))) {
+            throw new BusinessRuleException("ROUND_START_INVALID", "The round start time is not valid.");
+        }
         DoctorRound d = new DoctorRound();
+        d.setStartedAt(r.startedAt());
         d.setTenantId(scope.tenantId());
         d.setHospitalId(scope.hospitalId());
         d.setAdmission(a);
         d.setDoctorId(doctor.staffId());
         d.setDoctorName(doctor.displayName());
-        d.setRoundAt(Instant.now());
-        d.setFindings(r.findings());
-        d.setPlan(r.plan());
+        List<String> teamRoles = careTeam == null ? List.of() : careTeam.rolesOf(scope, a.getId(), doctor.staffId());
+        d.setDoctorRelation(doctor.staffId().equals(a.getAttendingDoctorId()) ? "ATTENDING"
+                : !teamRoles.isEmpty() ? teamRoles.get(0)
+                : doctor.staffId().equals(a.getAdmittingDoctorId()) ? "ADMITTING" : "OTHER");
+        d.setRoundType(r.roundType() == null ? com.tattvamedha.moms.admission.entity.enums.RoundType.ROUTINE : r.roundType());
+        d.setRoundAt(seenAt);
+        d.setPatientCondition(r.patientCondition());
+        d.setComplaints(blankToNull(r.complaints()));
+        d.setFindings(r.findings().trim());
+        d.setAssessment(blankToNull(r.assessment()));
+        d.setPlan(blankToNull(r.plan()));
+        d.setNursingInstructions(blankToNull(r.nursingInstructions()));
+        d.setNextReviewAt(r.nextReviewAt());
+        d.setRecordedBy(me != null ? me : scope.actor().userId());
+        d.setRecordedByName(com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
+        d.setRecordedOnBehalf(!self);
+        d.setConfirmedAt(self ? now : null);
         rounds.save(d);
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "DOCTOR_ROUND", "Admission",
-                a.getId(), a.getPatientId(), null);
+                a.getId(), a.getPatientId(), d.getRoundType() + (self ? "" : " recorded for " + doctor.staffId()));
+        if (alerts != null) {
+            if (d.getNursingInstructions() != null && nursingService != null && a.getWard() != null) {
+                // The nurses on duty for the patient's ward see the doctor's new instructions.
+                List<UUID> onDuty = nursingService.onDutyStaff(scope.tenantId(), scope.hospitalId(), a.getWard().getId());
+                if (!onDuty.isEmpty()) {
+                    alerts.toStaff(scope.tenantId(), scope.hospitalId(), "STAFF_TASK_ASSIGNED", "round-instructions:" + d.getId(),
+                            onDuty, null, "momsstaff://nursing", "Admission", a.getId());
+                }
+            }
+            if (!self) {
+                alerts.toStaff(scope.tenantId(), scope.hospitalId(), "STAFF_TASK_ASSIGNED", "round-confirm:" + d.getId(),
+                        List.of(doctor.staffId()), null, "momsstaff://ward", "Admission", a.getId());
+            }
+        }
         return roundMapper.toResponse(d);
+    }
+
+    /** The doctor confirms a round that was written down for them. */
+    @Transactional
+    public AdmissionDetail confirmRound(UUID admissionId, UUID roundId) {
+        Scope scope = scopes.hospitalScope();
+        DoctorRound d = roundOf(scope, admissionId, roundId);
+        if (!d.isRecordedOnBehalf() || d.getConfirmedAt() != null) {
+            throw new BusinessRuleException("ROUND_ALREADY_CONFIRMED", "This round does not need confirmation.");
+        }
+        if (!d.getDoctorId().equals(scope.actor().staffId())) {
+            throw new ScopeViolationException("ROUND_CONFIRM_NOT_ALLOWED", "Only " + d.getDoctorName() + " can confirm this round.");
+        }
+        d.setConfirmedAt(Instant.now());
+        rounds.save(d);
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "DOCTOR_ROUND_CONFIRMED", "Admission",
+                d.getAdmission().getId(), d.getAdmission().getPatientId(), null);
+        return detail(d.getAdmission());
+    }
+
+    /** A later correction or addition to a round, by its doctor or by the person who wrote it. The round is not changed. */
+    @Transactional
+    public AdmissionDetail addRoundAddendum(UUID admissionId, UUID roundId, String note) {
+        Scope scope = scopes.hospitalScope();
+        DoctorRound d = roundOf(scope, admissionId, roundId);
+        if (d.getAdmission().getStatus() == AdmissionStatus.CANCELLED) {
+            throw new InvalidStateTransitionException("ADMISSION_CANCELLED", "This admission was cancelled.");
+        }
+        UUID me = scope.actor().staffId() != null ? scope.actor().staffId() : scope.actor().userId();
+        if (!d.getDoctorId().equals(me) && !me.equals(d.getRecordedBy())) {
+            throw new ScopeViolationException("ROUND_ADDENDUM_NOT_ALLOWED",
+                    "Only " + d.getDoctorName() + " or the person who wrote the round can add to it.");
+        }
+        DoctorRoundAddendum n = new DoctorRoundAddendum();
+        n.setTenantId(scope.tenantId());
+        n.setHospitalId(scope.hospitalId());
+        n.setRoundId(d.getId());
+        n.setNote(note.trim());
+        n.setAddedBy(me);
+        n.setAddedByName(com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
+        n.setAddedAt(Instant.now());
+        addenda.save(n);
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "DOCTOR_ROUND_ADDENDUM", "Admission",
+                d.getAdmission().getId(), d.getAdmission().getPatientId(), null);
+        return detail(d.getAdmission());
+    }
+
+    /** Phase 23: the last round and latest observations of each admission, for the doctor's ward-round list. */
+    @Transactional(readOnly = true)
+    public List<com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundOverview> roundOverview(List<UUID> admissionIds) {
+        Scope scope = scopes.hospitalScope();
+        if (admissionIds.isEmpty()) {
+            return List.of();
+        }
+        // Only admissions of the caller's hospital are answered.
+        java.util.Set<UUID> allowed = admissions.findAllById(admissionIds).stream()
+                .filter(a -> a.getTenantId().equals(scope.tenantId()) && a.getHospitalId().equals(scope.hospitalId()))
+                .map(Admission::getId).collect(java.util.stream.Collectors.toSet());
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
+        java.util.Map<UUID, DoctorRound> last = new java.util.HashMap<>();
+        rounds.latestFor(allowed).forEach(r -> last.putIfAbsent(r.getAdmission().getId(), r));
+        java.util.Map<UUID, Long> awaiting = new java.util.HashMap<>();
+        for (Object[] row : rounds.awaitingConfirmationCounts(allowed)) {
+            awaiting.put((UUID) row[0], (Long) row[1]);
+        }
+        java.util.Map<UUID, com.tattvamedha.moms.admission.entity.NursingObservation> vitals = new java.util.HashMap<>();
+        java.util.Map<UUID, com.tattvamedha.moms.admission.entity.NursingObservation> notes = new java.util.HashMap<>();
+        for (var o : observations.latestFor(allowed, List.of(com.tattvamedha.moms.admission.entity.enums.ObservationType.VITALS,
+                com.tattvamedha.moms.admission.entity.enums.ObservationType.NURSING_NOTE))) {
+            (o.getObservationType() == com.tattvamedha.moms.admission.entity.enums.ObservationType.VITALS ? vitals : notes)
+                    .putIfAbsent(o.getAdmission().getId(), o);
+        }
+        return admissionIds.stream().filter(allowed::contains).distinct().map(id -> {
+            DoctorRound r = last.get(id);
+            return new com.tattvamedha.moms.admission.dto.AdmissionDtos.RoundOverview(id, r == null ? null : r.getRoundAt(),
+                    r == null ? null : r.getDoctorName(), r == null ? null : r.getPatientCondition(), r == null ? null : r.getNextReviewAt(),
+                    awaiting.getOrDefault(id, 0L), latest(vitals.get(id)), latest(notes.get(id)));
+        }).toList();
+    }
+
+    private static com.tattvamedha.moms.admission.dto.AdmissionDtos.LatestObservation latest(com.tattvamedha.moms.admission.entity.NursingObservation o) {
+        return o == null ? null : new com.tattvamedha.moms.admission.dto.AdmissionDtos.LatestObservation(o.getObservationType().name(),
+                o.getSummary(), o.getObservedAt(), o.getRecordedByName());
+    }
+
+    /** Rounds written down for the signed-in doctor that still need their confirmation. */
+    @Transactional(readOnly = true)
+    public List<RoundAwaitingConfirmation> roundsAwaitingMyConfirmation() {
+        Scope scope = scopes.hospitalScope();
+        if (scope.actor().staffId() == null) {
+            return List.of();
+        }
+        return rounds.findByTenantIdAndHospitalIdAndDoctorIdAndRecordedOnBehalfTrueAndConfirmedAtIsNullOrderByRoundAtAsc(
+                        scope.tenantId(), scope.hospitalId(), scope.actor().staffId()).stream()
+                .map(d -> new RoundAwaitingConfirmation(d.getId(), d.getAdmission().getId(), d.getAdmission().getAdmissionNumber(),
+                        d.getAdmission().getPatientName(), d.getAdmission().getWard() == null ? null : d.getAdmission().getWard().getName(),
+                        d.getRoundAt(), d.getRecordedByName()))
+                .toList();
+    }
+
+    private DoctorRound roundOf(Scope scope, UUID admissionId, UUID roundId) {
+        DoctorRound d = rounds.findByIdAndTenantIdAndHospitalId(roundId, scope.tenantId(), scope.hospitalId())
+                .orElseThrow(() -> new ResourceNotFoundException("Doctor round"));
+        if (!d.getAdmission().getId().equals(admissionId)) {
+            throw new ResourceNotFoundException("Doctor round");
+        }
+        return d;
+    }
+
+    private static String blankToNull(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
     }
 
     // ------------------------------------------------------------------ discharge (Flow L)
@@ -322,6 +655,9 @@ public class AdmissionService {
         if (wristbandService != null) {
             wristbandService.revokeForClosedAdmission(a.getId(), scope.actor().auditId(), "Patient discharged");
         }
+        if (careTeam != null) {
+            careTeam.endAll(scope, a, "Patient discharged");
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "PATIENT_DISCHARGED", "Admission",
                 a.getId(), a.getPatientId(), a.getDischargeType().name() + (balance.cleared() ? "" : " (billing override)"));
         log.info("Patient discharged admissionId={} type={}", a.getId(), a.getDischargeType());
@@ -344,6 +680,9 @@ public class AdmissionService {
         beds.release(a, HousekeepingStatus.CLEANING);
         if (wristbandService != null) {
             wristbandService.revokeForClosedAdmission(a.getId(), scope.actor().auditId(), "Admission cancelled");
+        }
+        if (careTeam != null) {
+            careTeam.endAll(scope, a, "Admission cancelled");
         }
         closeNursingQueue(scope, a.getId());
         charges.cancel(scope.tenantId(), scope.hospitalId(), "BED_DAY", bedDaySource(a, a.getAdmittedAt().atZone(ZONE).toLocalDate()), reason);
@@ -393,6 +732,9 @@ public class AdmissionService {
     @Scheduled(cron = "${moms.admission.bed-charge-cron:0 10 0 * * *}", zone = "Asia/Kolkata")
     @Transactional
     public void midnightCensus() {
+        if (!legacyBedCharges) {
+            return; // billing-service computes room charges from occupancy (Phase 24)
+        }
         LocalDate today = LocalDate.now(ZONE);
         for (Admission a : admissions.findByStatusIn(ACTIVE)) {
             try {
@@ -418,6 +760,32 @@ public class AdmissionService {
                 "Bed charges - " + ward.getName() + " (" + day + ")", "BED_CHARGE", BigDecimal.ONE, price.unitPrice(),
                 price.taxPercent(), price.hsnSacCode(), price.discountAllowed(), a.getDepartmentId(), a.getAttendingDoctorId(), Instant.now()));
         a.setLastBedChargeDate(day);
+    }
+
+    /** Phase 24: the admission's bed stays for billing's room-charge calculation (billing never reads this database). */
+    public record OccupancyInterval(UUID occupancyId, UUID wardId, String wardName, String wardType, String tariffClass,
+                                    UUID bedChargeServiceId, String roomNumber, String roomName, String bedNumber,
+                                    Instant occupiedAt, Instant releasedAt) {
+    }
+
+    public record Occupancy(UUID admissionId, UUID patientId, String admissionNumber, String status, Instant admittedAt,
+                            Instant dischargeInitiatedAt, Instant dischargedAt, List<OccupancyInterval> intervals) {
+    }
+
+    @Transactional(readOnly = true)
+    public Occupancy occupancy(UUID admissionId) {
+        Scope scope = scopes.hospitalScope();
+        Admission a = admissions.findByIdAndTenantIdAndHospitalId(admissionId, scope.tenantId(), scope.hospitalId())
+                .orElseThrow(() -> new ResourceNotFoundException("Admission"));
+        List<OccupancyInterval> out = occupancies.findByAdmission_IdOrderByOccupiedAtAsc(a.getId()).stream().map(o -> {
+            var bed = o.getWardBed();
+            Ward w = bed.getWard();
+            return new OccupancyInterval(o.getId(), w.getId(), w.getName(), w.getWardType() == null ? null : w.getWardType().name(),
+                    w.getTariffClass(), w.getBedChargeServiceId(), bed.getRoomNumber(), bed.getRoomName(), bed.getBedNumber(),
+                    o.getOccupiedAt(), o.getReleasedAt());
+        }).toList();
+        return new Occupancy(a.getId(), a.getPatientId(), a.getAdmissionNumber(), a.getStatus().name(), a.getAdmittedAt(),
+                a.getDischargeInitiatedAt(), a.getDischargedAt(), out);
     }
 
     /** Stable source id per admission-day so the charge can be cancelled individually. */
@@ -468,6 +836,26 @@ public class AdmissionService {
                 occupancies.findByAdmission_IdOrderByOccupiedAtAsc(a.getId()).stream().map(occupancyMapper::toResponse).toList(),
                 observations.findByAdmission_IdOrderByObservedAtDesc(a.getId()).stream().map(observationMapper::toResponse).toList(),
                 rounds.findByAdmission_IdOrderByRoundAtDesc(a.getId()).stream().map(roundMapper::toResponse).toList(),
-                ACTIVE.contains(a.getStatus()) ? com.tattvamedha.moms.admission.dto.AdmissionDtos.location(a.getCurrentBed()) : null);
+                ACTIVE.contains(a.getStatus()) ? com.tattvamedha.moms.admission.dto.AdmissionDtos.location(a.getCurrentBed()) : null,
+                changes.findByAdmissionIdOrderByChangedAtDescFieldAsc(a.getId()).stream().map(AdmissionService::toChange).toList(),
+                departmentName(a.getTenantId(), a.getHospitalId(), a.getDepartmentId()),
+                roundAddenda(a), viewerStaffId());
+    }
+
+    private List<RoundAddendumResponse> roundAddenda(Admission a) {
+        List<UUID> ids = rounds.findByAdmission_IdOrderByRoundAtDesc(a.getId()).stream().map(DoctorRound::getId).toList();
+        return ids.isEmpty() ? List.of() : addenda.findByRoundIdInOrderByAddedAtAsc(ids).stream()
+                .map(n -> new RoundAddendumResponse(n.getId(), n.getRoundId(), n.getNote(), n.getAddedBy(), n.getAddedByName(), n.getAddedAt()))
+                .toList();
+    }
+
+    /** Lets the screen tell the signed-in doctor which rounds they can confirm or add to. */
+    private UUID viewerStaffId() {
+        try {
+            var actor = scopes.hospitalScope().actor();
+            return actor.staffId() != null ? actor.staffId() : actor.userId();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }

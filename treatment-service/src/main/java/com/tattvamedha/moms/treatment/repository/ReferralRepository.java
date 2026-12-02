@@ -22,4 +22,10 @@ public interface ReferralRepository extends JpaRepository<Referral, UUID>, JpaSp
 
     Optional<Referral> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     List<Referral> findByEncounter_IdOrderByCreatedAtAsc(UUID encounterId);
+
+    List<Referral> findByTenantIdAndHospitalIdAndAdmissionIdOrderByCreatedAtAsc(UUID tenantId, UUID hospitalId, UUID admissionId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT r FROM Referral r WHERE r.id = ?1 AND r.tenantId = ?2 AND r.hospitalId = ?3")
+    Optional<Referral> lockById(UUID id, UUID tenantId, UUID hospitalId);
 }

@@ -117,7 +117,10 @@ class PatientMergeIT {
                 .andExpect(jsonPath("$.data.patient.id").value(keeper))
                 .andReturn().getResponse().getContentAsString();
         // Blank keeper fields were filled; recorded values were not overwritten.
-        assertThat((String) JsonPath.read(merged, "$.data.patient.abhaNumber")).isEqualTo(abha);
+        // The typed ABHA moved with the merge as an unverified, masked entry (Phase 22: never plaintext on the patient).
+        assertThat((String) JsonPath.read(merged, "$.data.abha.status")).isEqualTo("VERIFICATION_PENDING");
+        assertThat((String) JsonPath.read(merged, "$.data.abha.maskedNumber")).isEqualTo("XX-XXXX-XXXX-" + abha.substring(10));
+        assertThat((Object) JsonPath.read(merged, "$.data.patient.abhaNumber")).isNull();
         assertThat((String) JsonPath.read(merged, "$.data.patient.email")).isEqualTo("ravi@example.org");
         assertThat((String) JsonPath.read(merged, "$.data.patient.bloodGroup")).isEqualTo("B_POS");
         assertThat((String) JsonPath.read(merged, "$.data.patient.firstName")).isEqualTo("Ravi");

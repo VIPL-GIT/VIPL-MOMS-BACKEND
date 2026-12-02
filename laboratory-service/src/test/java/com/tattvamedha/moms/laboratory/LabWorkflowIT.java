@@ -197,6 +197,14 @@ class LabWorkflowIT {
 
         mvc.perform(get("/api/v1/laboratory/orders/" + orderId + "/report").with(user(UUID.randomUUID(), "treatment.read")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.results.length()").value(2));
+        // Phase 23: the summary source of the encounter carries the verified values; staff tokens cannot read it.
+        String enc = jdbc.queryForObject("select encounter_id::text from lab_orders where id = ?::uuid", String.class, orderId);
+        mvc.perform(get("/api/v1/laboratory/internal/summary-source?encounterIds=" + enc).with(service())
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].status").value("VERIFIED"))
+                .andExpect(jsonPath("$.data[0].results.length()").value(2)).andExpect(jsonPath("$.data[0].testName").value("Complete blood count"));
+        mvc.perform(get("/api/v1/laboratory/internal/summary-source?encounterIds=" + enc).with(user(UUID.randomUUID(), "treatment.read")))
+                .andExpect(status().isForbidden());
         // Released: the attachments reach the patient; only a verifier adds more; nobody removes them.
         org.mockito.Mockito.verify(files).releaseToPatient(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("LAB_ATTACHMENT"),
                 org.mockito.ArgumentMatchers.eq(UUID.fromString(orderId)), org.mockito.ArgumentMatchers.any());

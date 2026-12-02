@@ -69,11 +69,14 @@ class FollowThroughIT {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean ReferenceDataClient references;
     @MockitoBean ClinicalSafetyClient safety;
+    /** Phase 25: admission-service care team (not running here). */
+    @MockitoBean com.tattvamedha.moms.treatment.client.CareTeamClient careTeam;
     /** Phase 21: the nurse covers the patient's ward (admission-service is not running in this test). */
     @MockitoBean com.tattvamedha.moms.treatment.client.NursingAccessClient nursingAccess;
 
     @BeforeEach
     void stubs() {
+        CareTeamStub.everyoneOnTheTeam(careTeam, jdbc);
         when(references.activePatient(any(), any())).thenAnswer(inv -> new PatientRef(inv.getArgument(1), TENANT, HOSPITAL,
                 "UHID-TEST-000901", "MRN-TEST-000901", "Test Patient Ravi", "MALE", LocalDate.of(1965, 5, 5), "O_POS", "9000000001", "ACTIVE"));
         when(references.clinician(any(), any(), any(), anyList())).thenAnswer(inv -> new ClinicianRef(inv.getArgument(1), TENANT,

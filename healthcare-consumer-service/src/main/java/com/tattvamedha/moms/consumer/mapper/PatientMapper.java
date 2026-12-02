@@ -10,6 +10,9 @@ import org.mapstruct.*;
 public interface PatientMapper {
 
     
+    /** ABHA identifiers are not on the patient row any more; PatientView.abha carries the masked link (Phase 22). */
+    @Mapping(target = "abhaNumber", ignore = true)
+    @Mapping(target = "abhaAddress", ignore = true)
     PatientResponse toResponse(Patient entity);
 
     @BeanMapping(ignoreByDefault = true)
@@ -24,8 +27,6 @@ public interface PatientMapper {
     @Mapping(target = "mobile", source = "mobile")
     @Mapping(target = "alternateMobile", source = "alternateMobile")
     @Mapping(target = "email", source = "email")
-    @Mapping(target = "abhaNumber", source = "abhaNumber")
-    @Mapping(target = "abhaAddress", source = "abhaAddress")
     @Mapping(target = "identityDocumentType", source = "identityDocumentType")
     @Mapping(target = "identityDocumentLast4", source = "identityDocumentLast4")
     @Mapping(target = "addressLine1", source = "addressLine1")
@@ -53,8 +54,6 @@ public interface PatientMapper {
     @Mapping(target = "mobile", source = "mobile")
     @Mapping(target = "alternateMobile", source = "alternateMobile")
     @Mapping(target = "email", source = "email")
-    @Mapping(target = "abhaNumber", source = "abhaNumber")
-    @Mapping(target = "abhaAddress", source = "abhaAddress")
     @Mapping(target = "identityDocumentType", source = "identityDocumentType")
     @Mapping(target = "identityDocumentLast4", source = "identityDocumentLast4")
     @Mapping(target = "addressLine1", source = "addressLine1")

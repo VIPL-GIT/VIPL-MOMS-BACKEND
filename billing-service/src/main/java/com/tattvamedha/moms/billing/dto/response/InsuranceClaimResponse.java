@@ -28,5 +28,7 @@ public record InsuranceClaimResponse(
         String remarks,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID accountId,
+        String payerType) {
 }

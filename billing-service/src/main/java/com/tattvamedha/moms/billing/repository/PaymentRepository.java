@@ -22,4 +22,6 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
     Optional<Payment> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     List<Payment> findByInvoice_IdOrderByReceivedAtAsc(UUID invoiceId);
     Optional<Payment> findByTenantIdAndHospitalIdAndIdempotencyKey(UUID t, UUID h, String key);
+
+    List<Payment> findByAccountIdOrderByReceivedAtAsc(UUID accountId);
 }

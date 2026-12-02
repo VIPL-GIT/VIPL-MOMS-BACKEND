@@ -55,4 +55,8 @@ public class Prescription extends HospitalScopedEntity {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    /** Phase 25: the admission problem this prescription treats. */
+    @Column(name = "problem_id")
+    private UUID problemId;
 }

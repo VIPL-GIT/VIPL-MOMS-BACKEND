@@ -78,6 +78,11 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
     private final AuditPublisher audit;
     private final OutboxService outbox;
     private final IdempotencyGuard idempotency;
+
+    /** Phase 24: tells billing the service was performed (optional so unit tests can build this class without it). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.outbox.ChargePublisher chargeConfirmations;
+
     /** Central file store: result attachments become visible to the patient when the results are released. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.tattvamedha.moms.common.files.FileReferenceClient files;
@@ -183,6 +188,10 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
         o.setCollectedBy(actorId(scope.actor()));
         o.setStatus(LabOrderStatus.SAMPLE_COLLECTED);
         notifyClinic(scope, o, "IN_PROGRESS", null);
+        if (chargeConfirmations != null && o.getClinicalOrderId() != null) {
+            // Phase 24: hospitals that bill diagnostics on performance release the held charge now (idempotent).
+            chargeConfirmations.confirmPerformed(scope.tenantId(), scope.hospitalId(), "CLINICAL_ORDER", o.getClinicalOrderId(), o.getCollectedAt());
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "LAB_SAMPLE_COLLECTED",
                 "LabOrder", o.getId(), o.getPatientId(), o.getSpecimenNumber());
         log.info("Specimen collected orderId={} specimen={}", o.getId(), o.getSpecimenNumber());

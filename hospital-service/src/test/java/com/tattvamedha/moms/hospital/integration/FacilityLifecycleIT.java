@@ -322,6 +322,37 @@ class FacilityLifecycleIT {
         assertThat(call("GET", base + "/locations?usage=CONSULTATION", null, outsider).statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void wingsAreExposedToAdmissionsForWardSetup() throws Exception {
+        String base = "/api/v1/hospitals/" + hospitalId + "/facilities";
+        UUID campus = id(post(base + "/campuses", Map.of("code", "C" + suffix(), "name", "Main campus", "mainCampus", false), 201));
+        UUID building = id(post(base + "/campuses/" + campus + "/buildings", Map.of("code", "B" + suffix(), "name", "Block A"), 201));
+        UUID floor = id(post(base + "/buildings/" + building + "/floors", Map.of("code", "F1", "name", "First", "floorNumber", 1), 201));
+        UUID wing = id(post(base + "/floors/" + floor + "/wings", Map.of("code", "WB", "name", "Wing B"), 201));
+        UUID room = id(post(base + "/floors/" + floor + "/rooms", Map.of("wingId", wing.toString(), "roomNumber", "201", "roomType", "GENERAL_WARD"), 201));
+        id(post(base + "/rooms/" + room + "/beds", Map.of("bedNumber", "B-1", "bedType", "General"), 201));
+
+        String service = token(tenantId, hospitalId, List.of("internal.service"));
+        JsonNode area = expect(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/areas/wings/" + wing, null, service), 200);
+        assertThat(area.get("name").asText()).isEqualTo("Wing B");
+        assertThat(area.get("floorName").asText()).isEqualTo("First");
+        assertThat(area.get("buildingName").asText()).isEqualTo("Block A");
+        assertThat(area.get("active").asBoolean()).isTrue();
+        expect(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/areas/floors/" + floor, null, service), 200);
+        expect(call("GET", "/api/v1/internal/hospitals/" + UUID.randomUUID() + "/areas/wings/" + wing, null, service), 404);
+        JsonNode beds = expect(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/beds", null, service), 200);
+        assertThat(beds.get(0).get("wingId").asText()).isEqualTo(wing.toString());
+        // Staff tokens cannot read internal endpoints.
+        assertThat(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/areas/wings/" + wing, null, admin).statusCode()).isEqualTo(403);
+
+        // Phase 23: what clinical documents print in their header.
+        JsonNode header = expect(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/document-header", null, service), 200);
+        assertThat(header.get("hospitalName").asText()).isNotBlank();
+        assertThat(header.has("timezone")).isTrue();
+        expect(call("GET", "/api/v1/internal/hospitals/" + UUID.randomUUID() + "/document-header", null, service), 404);
+        assertThat(call("GET", "/api/v1/internal/hospitals/" + hospitalId + "/document-header", null, admin).statusCode()).isEqualTo(403);
+    }
+
     private UUID hierarchyUpToRoom() throws Exception {
         String base = "/api/v1/hospitals/" + hospitalId + "/facilities";
         UUID campus = id(post(base + "/campuses", Map.of("code", "C" + suffix(), "name", "Campus", "mainCampus", false), 201));

@@ -1,9 +1,0 @@
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\AuditServiceApplication.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\controller\AuditController.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\dto\response\AuditRecordResponse.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\entity\AuditRecord.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\entity\enums\AuditCategory.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\mapper\AuditRecordMapper.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\mapper\PlatformMapperConfig.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\repository\AuditRecordRepository.java
-C:\Users\siara\Desktop\swastya\MOMS\services\audit-service\src\main\java\com\tattvamedha\moms\audit\service\AuditStoreService.java

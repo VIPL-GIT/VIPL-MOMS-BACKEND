@@ -35,5 +35,20 @@ public record ReferralResponse(
         UUID seenEncounterId,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID admissionId,
+        UUID requestingDepartmentId,
+        String requestingDepartmentName,
+        UUID relatedProblemId,
+        String clinicalContext,
+        Instant assignedAt,
+        String deferredReason,
+        Instant consultationStartedAt,
+        String consultationFindings,
+        String consultationAssessment,
+        String consultationRecommendations,
+        String followUpInstructions,
+        String completedByName,
+        String closedReason,
+        Instant targetResponseAt) {
 }

@@ -85,13 +85,74 @@ public final class AdmissionDtos {
             @NotBlank(message = "Transfer reason is required") @Size(max = 500) String reason) {
     }
 
+    /**
+     * Phase 22c: correct the details of an admitted patient. The client sends the full set of editable values; only
+     * those that differ from the admission are changed and recorded. The ward, room and bed change through a transfer;
+     * the patient and the admitting doctor never change (cancel the admission if it was made for the wrong patient).
+     */
+    public record UpdateAdmissionRequest(
+            @NotNull(message = "Attending doctor is required") UUID attendingDoctorId,
+            @NotNull(message = "Department is required") UUID departmentId,
+            @NotNull(message = "Admission type is required") AdmissionType admissionType,
+            @NotNull(message = "Admission source is required") AdmissionSource admissionSource,
+            @NotBlank(message = "Provisional diagnosis is required") @Size(max = 500, message = "Provisional diagnosis must be at most 500 characters") String provisionalDiagnosis,
+            LocalDate expectedDischargeDate,
+            @NotBlank(message = "Reason for the change is required") @Size(max = 500, message = "Reason must be at most 500 characters") String reason) {
+    }
+
+    /** One changed field of an admission (old value -> new value), with the reason and who changed it. */
+    public record AdmissionChangeResponse(UUID id, UUID changeGroup, String field, String fieldLabel, String oldValue,
+                                          String newValue, String reason, UUID changedBy, String changedByName,
+                                          java.time.Instant changedAt) {
+    }
+
     public record ObservationRequest(
             @NotNull ObservationType observationType,
             @NotBlank @Size(max = 500) String summary,
             @Size(max = 4000) String details) {
     }
 
-    public record RoundRequest(@NotBlank @Size(max = 4000) String findings, @Size(max = 4000) String plan) {
+    /**
+     * A ward round. {@code doctorId} is the doctor who saw the patient: empty for "me" (the signed-in doctor); another
+     * doctor only for staff allowed to write rounds down for a doctor (the round then awaits that doctor's
+     * confirmation). {@code seenAt} defaults to now.
+     */
+    public record RoundRequest(
+            UUID doctorId,
+            com.tattvamedha.moms.admission.entity.enums.RoundType roundType,
+            java.time.Instant seenAt,
+            com.tattvamedha.moms.admission.entity.enums.PatientCondition patientCondition,
+            @Size(max = 2000, message = "Complaints must be at most 2000 characters") String complaints,
+            @NotBlank(message = "Findings are required") @Size(max = 4000, message = "Findings must be at most 4000 characters") String findings,
+            @Size(max = 2000, message = "Assessment must be at most 2000 characters") String assessment,
+            @Size(max = 4000, message = "Plan must be at most 4000 characters") String plan,
+            @Size(max = 2000, message = "Instructions must be at most 2000 characters") String nursingInstructions,
+            java.time.Instant nextReviewAt,
+            java.time.Instant startedAt) {
+    }
+
+    /** Phase 23: per admission, the last round and the latest nursing observations, for the doctor's ward-round list. */
+    public record RoundOverview(UUID admissionId, java.time.Instant lastRoundAt, String lastRoundDoctorName,
+                                com.tattvamedha.moms.admission.entity.enums.PatientCondition lastCondition,
+                                java.time.Instant nextReviewAt, long roundsAwaitingConfirmation,
+                                LatestObservation latestVitals, LatestObservation latestNote) {
+    }
+
+    public record LatestObservation(String type, String summary, java.time.Instant observedAt, String recordedByName) {
+    }
+
+    public record AdmissionIdList(@jakarta.validation.constraints.NotNull @Size(max = 200) List<UUID> admissionIds) {
+    }
+
+    public record RoundAddendumRequest(@NotBlank(message = "Write the addendum") @Size(max = 2000, message = "At most 2000 characters") String note) {
+    }
+
+    public record RoundAddendumResponse(UUID id, UUID roundId, String note, UUID addedBy, String addedByName, java.time.Instant addedAt) {
+    }
+
+    /** A round written down for the signed-in doctor that still needs their confirmation. */
+    public record RoundAwaitingConfirmation(UUID roundId, UUID admissionId, String admissionNumber, String patientName,
+                                            String wardName, java.time.Instant seenAt, String recordedByName) {
     }
 
     public record InitiateDischargeRequest(
@@ -110,7 +171,8 @@ public final class AdmissionDtos {
 
     public record AdmissionDetail(AdmissionResponse admission, String currentBedNumber, List<BedOccupancyResponse> bedHistory,
                                   List<NursingObservationResponse> observations, List<DoctorRoundResponse> rounds,
-                                  String currentLocation) {
+                                  String currentLocation, List<AdmissionChangeResponse> changes, String departmentName,
+                                  List<RoundAddendumResponse> roundAddenda, UUID viewerStaffId) {
     }
 
     public record RegisterEmergencyRequest(
@@ -145,7 +207,7 @@ public final class AdmissionDtos {
     public record BedReference(UUID bedId, String bedNumber, String bedType, String masterStatus, String chargeCategory,
                                boolean active, UUID roomId, String roomNumber, String roomName, String roomType,
                                UUID departmentId, UUID floorId, String floorName, UUID hospitalId,
-                               String campusName, String buildingName, String wingName) {
+                               String campusName, String buildingName, String wingName, UUID wingId) {
 
         /** Campus › Building › Floor › Wing (the room's parents in the facility register). */
         public String locationPath() {

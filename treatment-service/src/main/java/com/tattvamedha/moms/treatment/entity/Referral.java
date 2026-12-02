@@ -84,4 +84,57 @@ public class Referral extends HospitalScopedEntity {
     /** The encounter in which the referred patient was seen (same hospital). */
     @Column(name = "seen_encounter_id")
     private UUID seenEncounterId;
+
+    // ---------------------------------------------------------------- Phase 25: inpatient consultation requests
+
+    @Column(name = "admission_id")
+    private UUID admissionId;
+
+    @Column(name = "requesting_department_id")
+    private UUID requestingDepartmentId;
+
+    @Column(name = "requesting_department_name", length = 200)
+    private String requestingDepartmentName;
+
+    @Column(name = "related_problem_id")
+    private UUID relatedProblemId;
+
+    @Column(name = "clinical_context", length = 2000)
+    private String clinicalContext;
+
+    @Column(name = "assigned_at")
+    private Instant assignedAt;
+
+    @Column(name = "assigned_by")
+    private UUID assignedBy;
+
+    @Column(name = "deferred_reason", length = 500)
+    private String deferredReason;
+
+    @Column(name = "consultation_started_at")
+    private Instant consultationStartedAt;
+
+    @Column(name = "consultation_findings", length = 4000)
+    private String consultationFindings;
+
+    @Column(name = "consultation_assessment", length = 4000)
+    private String consultationAssessment;
+
+    @Column(name = "consultation_recommendations", length = 4000)
+    private String consultationRecommendations;
+
+    @Column(name = "follow_up_instructions", length = 2000)
+    private String followUpInstructions;
+
+    @Column(name = "completed_by")
+    private UUID completedBy;
+
+    @Column(name = "completed_by_name", length = 200)
+    private String completedByName;
+
+    @Column(name = "closed_reason", length = 500)
+    private String closedReason;
+
+    @Column(name = "target_response_at")
+    private Instant targetResponseAt;
 }

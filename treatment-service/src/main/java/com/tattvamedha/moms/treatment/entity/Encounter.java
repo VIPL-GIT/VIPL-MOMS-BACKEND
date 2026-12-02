@@ -93,4 +93,8 @@ public class Encounter extends HospitalScopedEntity {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    /** Phase 25: the inpatient consultation request this encounter answers (specialist consultation). */
+    @Column(name = "referral_id")
+    private UUID referralId;
 }

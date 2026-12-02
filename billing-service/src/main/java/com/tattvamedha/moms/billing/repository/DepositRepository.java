@@ -23,4 +23,8 @@ public interface DepositRepository extends JpaRepository<Deposit, UUID>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Deposit d where d.id = :id and d.tenantId = :t and d.hospitalId = :h")
     Optional<Deposit> lockById(@Param("id") UUID id, @Param("t") UUID t, @Param("h") UUID h);
+
+    List<Deposit> findByAccountIdOrderByReceivedAtAsc(UUID accountId);
+
+    Optional<Deposit> findByTenantIdAndHospitalIdAndIdempotencyKey(UUID t, UUID h, String key);
 }

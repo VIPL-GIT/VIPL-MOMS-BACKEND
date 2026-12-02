@@ -39,6 +39,36 @@ public class InternalHospitalController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /** Phase 23: what a clinical document prints in its header (name, address, contact, logo file). */
+    @GetMapping("/{hospitalId}/document-header")
+    @PreAuthorize("hasAuthority('internal.service')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<DocumentHeader> documentHeader(@PathVariable UUID hospitalId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT h.id, h.hospital_name, h.legal_name, h.registration_number, h.logo_file_id, h.timezone,
+                       a.address_line1, a.address_line2, a.city, a.state, a.postal_code, a.country,
+                       c.mobile, c.email
+                FROM hospitals h
+                LEFT JOIN LATERAL (SELECT * FROM hospital_addresses x WHERE x.hospital_id = h.id AND x.active
+                                   ORDER BY x.primary_address DESC, x.id LIMIT 1) a ON TRUE
+                LEFT JOIN LATERAL (SELECT * FROM hospital_contacts y WHERE y.hospital_id = h.id AND y.active
+                                   ORDER BY y.primary_contact DESC, y.id LIMIT 1) c ON TRUE
+                WHERE h.id = :id AND h.deleted = FALSE""").setParameter("id", hospitalId).getResultList();
+        if (rows.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        Object[] r = rows.get(0);
+        return ResponseEntity.ok(new DocumentHeader((UUID) r[0], (String) r[1], (String) r[2], (String) r[3], (UUID) r[4],
+                (String) r[5], (String) r[6], (String) r[7], (String) r[8], (String) r[9], (String) r[10], (String) r[11], (String) r[12],
+                (String) r[13]));
+    }
+
+    public record DocumentHeader(UUID hospitalId, String hospitalName, String legalName, String registrationNumber, UUID logoFileId,
+                                 String timezone, String addressLine1, String addressLine2, String city, String state, String postalCode,
+                                 String country, String phone, String email) {
+    }
+
     @GetMapping("/{hospitalId}/beds")
     @PreAuthorize("hasAuthority('internal.service')")
     @Transactional(readOnly = true)
@@ -64,7 +94,7 @@ public class InternalHospitalController {
             select new com.tattvamedha.moms.hospital.controller.InternalHospitalController$BedReference(
                 b.id, b.bedNumber, b.bedType, cast(b.status as string), b.chargeCategory, b.active,
                 r.id, r.roomNumber, r.roomName, cast(r.roomType as string), r.departmentId,
-                f.id, f.floorName, h.id, c.campusName, bl.buildingName, w.wingName)
+                f.id, f.floorName, h.id, c.campusName, bl.buildingName, w.wingName, w.id)
             from Bed b join b.room r join r.floor f join f.building bl join bl.campus c join c.hospital h left join r.wing w
             where h.deleted = false""";
 
@@ -75,6 +105,40 @@ public class InternalHospitalController {
     public record BedReference(UUID bedId, String bedNumber, String bedType, String masterStatus, String chargeCategory,
                                boolean active, UUID roomId, String roomNumber, String roomName, String roomType,
                                UUID departmentId, UUID floorId, String floorName, UUID hospitalId,
-                               String campusName, String buildingName, String wingName) {
+                               String campusName, String buildingName, String wingName, UUID wingId) {
+    }
+
+    /**
+     * A wing (or a floor) that admission-service turns into an IPD ward: its readable location, so the ward shows
+     * where it is. Wings and floors are owned here; wards are owned by admission-service.
+     */
+    @GetMapping("/{hospitalId}/areas/{areaType}/{areaId}")
+    @PreAuthorize("hasAuthority('internal.service')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<AreaReference> area(@PathVariable UUID hospitalId, @PathVariable String areaType, @PathVariable UUID areaId) {
+        String jpql = switch (areaType) {
+            case "wings" -> """
+                    select new com.tattvamedha.moms.hospital.controller.InternalHospitalController$AreaReference(
+                        'WING', w.id, w.wingCode, w.wingName, f.id, f.floorName, bl.buildingName, c.campusName,
+                        (w.active and f.active and bl.active and c.active))
+                    from Wing w join w.floor f join f.building bl join bl.campus c join c.hospital h
+                    where h.deleted = false and h.id = :hospitalId and w.id = :areaId""";
+            case "floors" -> """
+                    select new com.tattvamedha.moms.hospital.controller.InternalHospitalController$AreaReference(
+                        'FLOOR', f.id, f.floorCode, f.floorName, f.id, f.floorName, bl.buildingName, c.campusName,
+                        (f.active and bl.active and c.active))
+                    from Floor f join f.building bl join bl.campus c join c.hospital h
+                    where h.deleted = false and h.id = :hospitalId and f.id = :areaId""";
+            default -> null;
+        };
+        if (jpql == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return em.createQuery(jpql, AreaReference.class).setParameter("hospitalId", hospitalId).setParameter("areaId", areaId)
+                .getResultStream().findFirst().map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    public record AreaReference(String areaType, UUID areaId, String code, String name, UUID floorId, String floorName,
+                                String buildingName, String campusName, boolean active) {
     }
 }

@@ -27,5 +27,10 @@ public record PaymentResponse(
         String reversalReason,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID accountId,
+        String reconciliationStatus,
+        UUID reconciledBy,
+        Instant reconciledAt,
+        String reconciliationNote) {
 }

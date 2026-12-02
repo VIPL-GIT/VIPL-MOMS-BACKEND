@@ -20,4 +20,10 @@ public interface NursingObservationRepository extends JpaRepository<NursingObser
 
     Optional<NursingObservation> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     List<NursingObservation> findByAdmission_IdOrderByObservedAtDesc(UUID admissionId);
+
+    /** The latest observation of each admission for the given types. */
+    @Query("select o from NursingObservation o where o.admission.id in :ids and o.observationType in :types and o.observedAt = "
+            + "(select max(o2.observedAt) from NursingObservation o2 where o2.admission = o.admission and o2.observationType = o.observationType)")
+    List<NursingObservation> latestFor(@org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> admissionIds,
+                                       @org.springframework.data.repository.query.Param("types") java.util.Collection<com.tattvamedha.moms.admission.entity.enums.ObservationType> types);
 }

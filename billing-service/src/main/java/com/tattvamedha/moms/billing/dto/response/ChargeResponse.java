@@ -41,5 +41,16 @@ public record ChargeResponse(
         String cancellationReason,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID accountId,
+        String tariffClass,
+        String priceSource,
+        java.time.LocalDate priceDate,
+        String taxBasis,
+        Instant periodStart,
+        Instant periodEnd,
+        UUID creditsChargeId,
+        UUID creditNoteId,
+        String manualReason,
+        Instant confirmedAt) {
 }

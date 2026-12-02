@@ -95,6 +95,8 @@ public class BillingController {
     @GetMapping("/invoices")
     @PreAuthorize(READ)
     public ApiResponse<PageResponse<InvoiceResponse>> list(@RequestParam(required = false) UUID patientId,
+                                                     @RequestParam(required = false) UUID accountId,
+                                                     @RequestParam(required = false) String discountStatus,
                                                            @RequestParam(required = false) UUID admissionId,
                                                            @RequestParam(required = false) InvoiceStatus status,
                                                            @RequestParam(required = false) InvoiceType invoiceType,
@@ -102,7 +104,7 @@ public class BillingController {
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "20") int size,
                                                            @RequestParam(required = false) String sort) {
-        return ApiResponse.ok(invoices.list(patientId, admissionId, status, invoiceType, q, page, size, sort));
+        return ApiResponse.ok(invoices.list(patientId, admissionId, accountId, status, invoiceType, discountStatus, q, page, size, sort));
     }
 
     @GetMapping("/invoices/{id}")
@@ -148,9 +150,10 @@ public class BillingController {
 
     @PostMapping("/invoices/{id}/refunds")
     @PreAuthorize("hasAuthority('billing.refund.initiate')")
-    public ResponseEntity<ApiResponse<RefundResponse>> requestRefund(@PathVariable UUID id, @Valid @RequestBody RefundRequest request) {
+    public ResponseEntity<ApiResponse<RefundResponse>> requestRefund(@PathVariable UUID id, @Valid @RequestBody RefundRequest request,
+                                                                     @RequestHeader(value = "Idempotency-Key", required = false) String refundKey) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("REFUND_REQUESTED", "Refund requested", payments.requestRefund(id, request)));
+                .body(ApiResponse.created("REFUND_REQUESTED", "Refund requested", payments.requestRefund(id, request, refundKey)));
     }
 
     @GetMapping("/refunds")
@@ -185,9 +188,10 @@ public class BillingController {
 
     @PostMapping("/deposits")
     @PreAuthorize("hasAuthority('billing.payment.collect')")
-    public ResponseEntity<ApiResponse<DepositResponse>> deposit(@Valid @RequestBody DepositRequest request) {
+    public ResponseEntity<ApiResponse<DepositResponse>> deposit(@Valid @RequestBody DepositRequest request,
+                                                                @RequestHeader(value = "Idempotency-Key", required = false) String depositKey) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.created("DEPOSIT_RECEIVED", "Advance deposit received", payments.collectDeposit(request)));
+                .body(ApiResponse.created("DEPOSIT_RECEIVED", "Advance deposit received", payments.collectDeposit(request, depositKey)));
     }
 
     @GetMapping("/deposits")

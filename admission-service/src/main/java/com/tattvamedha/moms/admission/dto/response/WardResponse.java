@@ -23,5 +23,8 @@ public record WardResponse(
         WardStatus status,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        String areaType,
+        UUID areaId,
+        String areaLabel) {
 }

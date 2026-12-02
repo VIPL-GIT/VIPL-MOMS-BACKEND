@@ -89,11 +89,14 @@ class ProcedureStudyIT {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean ReferenceDataClient references;
     @MockitoBean ClinicalSafetyClient safety;
+    /** Phase 25: admission-service care team (not running here). */
+    @MockitoBean com.tattvamedha.moms.treatment.client.CareTeamClient careTeam;
     @MockitoBean NursingAccessClient access;
     @MockitoBean com.tattvamedha.moms.common.client.InternalServiceClient catalogue;
 
     @BeforeEach
     void stubs() {
+        CareTeamStub.everyoneOnTheTeam(careTeam, jdbc);
         when(references.activePatient(any(), any())).thenAnswer(inv -> new PatientRef(inv.getArgument(1), TENANT, HOSPITAL,
                 "UHID-TEST-002102", "MRN-TEST-002102", "TEST ECG Patient", "MALE", LocalDate.of(1970, 5, 5), "B_POS", null, "ACTIVE"));
         when(references.clinician(any(), any(), any(), anyList())).thenAnswer(inv -> new ClinicianRef(inv.getArgument(1), TENANT,

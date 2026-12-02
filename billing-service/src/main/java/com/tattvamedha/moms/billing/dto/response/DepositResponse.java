@@ -25,5 +25,9 @@ public record DepositResponse(
         DepositStatus status,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID accountId,
+        BigDecimal refundedAmount,
+        UUID receivedBy,
+        String reconciliationStatus) {
 }

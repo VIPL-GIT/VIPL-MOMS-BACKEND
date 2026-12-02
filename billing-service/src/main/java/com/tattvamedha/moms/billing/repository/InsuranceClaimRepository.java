@@ -19,4 +19,6 @@ import org.springframework.data.repository.query.Param;
 public interface InsuranceClaimRepository extends JpaRepository<InsuranceClaim, UUID>, JpaSpecificationExecutor<InsuranceClaim> {
 
     Optional<InsuranceClaim> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
+
+    List<InsuranceClaim> findByInvoice_Id(UUID invoiceId);
 }

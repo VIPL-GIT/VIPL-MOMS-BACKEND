@@ -36,4 +36,45 @@ public class DoctorRound extends HospitalScopedEntity {
 
     @Column(name = "plan", length = 4000)
     private String plan;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "round_type", nullable = false, length = 30)
+    private com.tattvamedha.moms.admission.entity.enums.RoundType roundType = com.tattvamedha.moms.admission.entity.enums.RoundType.ROUTINE;
+
+    /** ATTENDING, ADMITTING or OTHER at the time of the round; null for rounds recorded before Phase 22d. */
+    @Column(name = "doctor_relation", length = 20)
+    private String doctorRelation;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "patient_condition", length = 20)
+    private com.tattvamedha.moms.admission.entity.enums.PatientCondition patientCondition;
+
+    @Column(name = "complaints", length = 2000)
+    private String complaints;
+
+    @Column(name = "assessment", length = 2000)
+    private String assessment;
+
+    @Column(name = "nursing_instructions", length = 2000)
+    private String nursingInstructions;
+
+    @Column(name = "next_review_at")
+    private Instant nextReviewAt;
+
+    @Column(name = "recorded_by")
+    private UUID recordedBy;
+
+    @Column(name = "recorded_by_name", length = 200)
+    private String recordedByName;
+
+    /** Written down by someone else (usually the ward nurse) for the doctor; needs the doctor's confirmation. */
+    @Column(name = "recorded_on_behalf", nullable = false)
+    private boolean recordedOnBehalf;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
+    /** When the doctor opened the round workspace (null when the round was written without it). */
+    @Column(name = "started_at")
+    private Instant startedAt;
 }

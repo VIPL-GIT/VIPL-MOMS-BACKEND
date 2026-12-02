@@ -1,6 +1,0 @@
-com\tattvamedha\moms\department\integration\DepartmentImageIT.class
-com\tattvamedha\moms\department\exception\AccessDeniedMappingTest.class
-com\tattvamedha\moms\department\specification\DepartmentSpecificationsTest.class
-com\tattvamedha\moms\department\integration\DepartmentDeletionIT.class
-com\tattvamedha\moms\department\integration\InternalReferenceIT.class
-com\tattvamedha\moms\department\ModuleInfoControllerTest.class

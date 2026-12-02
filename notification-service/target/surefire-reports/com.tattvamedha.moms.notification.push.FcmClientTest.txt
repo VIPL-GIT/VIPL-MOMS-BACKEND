@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.tattvamedha.moms.notification.push.FcmClientTest
--------------------------------------------------------------------------------
-Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.831 s -- in com.tattvamedha.moms.notification.push.FcmClientTest

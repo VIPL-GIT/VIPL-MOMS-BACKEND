@@ -64,6 +64,10 @@ public class BedManagementService {
         if (!bed.active()) {
             throw new BusinessRuleException("BED_INACTIVE", "Bed " + bed.bedNumber() + " is inactive in the facility register.");
         }
+        if (!WardFacilityService.inArea(ward, bed)) {
+            throw new BusinessRuleException("BED_OUTSIDE_WARD_AREA", "Bed " + bed.bedNumber() + " (room " + bed.roomNumber()
+                    + ") is not in " + ward.getAreaLabel() + ", the area of ward " + ward.getName() + ".");
+        }
         WardBed wb = new WardBed();
         wb.setTenantId(scope.tenantId());
         wb.setHospitalId(scope.hospitalId());

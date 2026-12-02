@@ -96,7 +96,16 @@ public final class ClinicalDtos {
             @NotNull(message = "Order type is required") OrderType orderType,
             @NotNull(message = "Service is required") UUID serviceId,
             @NotNull(message = "Priority is required") OrderPriority priority,
-            @Size(max = 1000) String clinicalNotes) {
+            @Size(max = 1000) String clinicalNotes,
+            /* Phase 25: the admission problem the order is for (optional). */
+            UUID problemId,
+            /* Phase 25: order again although the same test is open or recent on this admission. */
+            Boolean confirmDuplicate,
+            @Size(max = 500) String duplicateReason) {
+
+        public PlaceOrderRequest(OrderType orderType, UUID serviceId, OrderPriority priority, String clinicalNotes) {
+            this(orderType, serviceId, priority, clinicalNotes, null, null, null);
+        }
     }
 
     /** Phase 21: order every component of a configured diagnostic package; each becomes its own order. */
@@ -135,7 +144,15 @@ public final class ClinicalDtos {
     public record PrescribeRequest(
             @NotEmpty(message = "Add at least one medicine") @Size(max = 50) List<@Valid PrescriptionItemInput> items,
             @Size(max = 1000) String notes,
-            @Size(max = 500) String allergyOverrideReason) {
+            @Size(max = 500) String allergyOverrideReason,
+            /* Phase 25: the admission problem treated (optional). */
+            UUID problemId,
+            /* Phase 25: prescribe although another doctor's active order has the same medicine on this admission. */
+            Boolean confirmDuplicate) {
+
+        public PrescribeRequest(List<PrescriptionItemInput> items, String notes, String allergyOverrideReason) {
+            this(items, notes, allergyOverrideReason, null, null);
+        }
     }
 
     /** Delivered by laboratory / radiology services as the order progresses. */

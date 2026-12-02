@@ -44,4 +44,15 @@ public class Ward extends HospitalScopedEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     private WardStatus status = WardStatus.ACTIVE;
+
+    /** WING or FLOOR when the ward was set up from the facility hierarchy (hospital-service); otherwise null. */
+    @Column(name = "area_type", length = 10)
+    private String areaType;
+
+    @Column(name = "area_id")
+    private UUID areaId;
+
+    /** Readable location of the area (campus › building › floor › wing), refreshed when beds are synced. */
+    @Column(name = "area_label", length = 400)
+    private String areaLabel;
 }

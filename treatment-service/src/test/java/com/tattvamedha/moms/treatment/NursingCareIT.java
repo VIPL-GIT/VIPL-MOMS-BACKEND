@@ -94,6 +94,8 @@ class NursingCareIT {
     @Autowired NursingCareService care;
     @MockitoBean ReferenceDataClient references;
     @MockitoBean ClinicalSafetyClient safety;
+    /** Phase 25: admission-service care team (not running here). */
+    @MockitoBean com.tattvamedha.moms.treatment.client.CareTeamClient careTeam;
     @MockitoBean NursingAccessClient access;
 
     /** admission → current ward; staff → covered wards. The stub answers like admission-service would. */
@@ -105,6 +107,7 @@ class NursingCareIT {
 
     @BeforeEach
     void stubs() {
+        CareTeamStub.everyoneOnTheTeam(careTeam, jdbc);
         when(references.activePatient(any(), any())).thenAnswer(inv -> new PatientRef(inv.getArgument(1), TENANT, HOSPITAL,
                 "UHID-TEST-002101", "MRN-TEST-002101", "TEST Inpatient", "FEMALE", LocalDate.of(1980, 1, 1), "O_POS", null, "ACTIVE"));
         when(references.clinician(any(), any(), any(), anyList())).thenAnswer(inv -> new ClinicianRef(inv.getArgument(1), TENANT,
@@ -274,6 +277,88 @@ class NursingCareIT {
         mvc.perform(post("/api/v1/treatments/prescription-items/" + item + "/administrations").with(nurse(NURSE_A, "TEST Nurse A"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"GIVEN\"}"))
                 .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("USE_SCHEDULED_DOSE"));
+    }
+
+    /** Phase 23: the doctor sees order, pharmacy and nursing status apart; "given" only when a nurse recorded it. */
+    @Test
+    void medicationStatusKeepsOrderPharmacyAndNursingApart() throws Exception {
+        UUID adm = admit(GENERAL_WARD);
+        covers.put(NURSE_A, List.of(GENERAL_WARD));
+        Instant due = Instant.now().plus(10, ChronoUnit.MINUTES);
+        String line = "{\"medicineId\":\"%s\",\"dose\":\"1 tablet\",\"route\":\"ORAL\",\"frequency\":\"TEST once daily\","
+                + "\"durationDays\":3,\"quantity\":3,\"administrationTimes\":\"%s\"}";
+        // Three separate prescriptions (one medicine may appear only once per prescription).
+        String rx = prescribe(adm, line.formatted(MEDICINE, hhmm(due)));
+        String rx2 = prescribe(adm, line.formatted(MEDICINE, hhmm(due)));
+        String rx3 = prescribe(adm, "{\"medicineId\":\"%s\",\"dose\":\"1 tablet\",\"route\":\"ORAL\",\"frequency\":\"TEST\",\"quantity\":2}".formatted(MEDICINE));
+        String rxId = JsonPath.read(rx, "$.data.prescription.id");
+        String rx2Id = JsonPath.read(rx2, "$.data.prescription.id");
+        String given = JsonPath.read(rx, "$.data.items[0].id");
+        String held = JsonPath.read(rx2, "$.data.items[0].id");
+        String noTimes = JsonPath.read(rx3, "$.data.items[0].id");
+        String url = "/api/v1/treatments/admissions/" + adm + "/medication-status";
+
+        // Before anything happens: active, waiting for pharmacy, due — nothing given.
+        String before = mvc.perform(get(url).with(doctor())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(before, "$.data.lines[?(@.itemId == '" + given + "')].orderStatus")).containsExactly("ACTIVE");
+        assertThat(JsonPath.<List<String>>read(before, "$.data.lines[?(@.itemId == '" + given + "')].pharmacyStatus")).containsExactly("PENDING");
+        assertThat(JsonPath.<List<Integer>>read(before, "$.data.lines[?(@.itemId == '" + given + "')].nursing.given")).containsExactly(0);
+        assertThat(JsonPath.<List<Integer>>read(before, "$.data.lines[?(@.itemId == '" + given + "')].nursing.dueNow")).containsExactly(1);
+        assertThat(JsonPath.<List<String>>read(before, "$.data.lines[?(@.itemId == '" + given + "')].prescriberName")).containsExactly("Dr. Test Ward");
+        assertThat(JsonPath.<List<Boolean>>read(before, "$.data.lines[?(@.itemId == '" + noTimes + "')].timesMissing")).containsExactly(true);
+
+        // Pharmacy dispenses all of the first medicine: dispensed, still not given.
+        mvc.perform(post("/api/v1/treatments/internal/dispensed").with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString())
+                                .claim("tokenType", "SERVICE")).authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("internal.service"))))
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"prescriptionId\":\"%s\",\"lines\":[{\"prescriptionItemId\":\"%s\",\"totalDispensedQuantity\":3}]}".formatted(rxId, given)))
+                .andExpect(status().isOk());
+        String dispensed = mvc.perform(get(url).with(doctor())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(dispensed, "$.data.lines[?(@.itemId == '" + given + "')].pharmacyStatus")).containsExactly("DISPENSED");
+        assertThat(JsonPath.<List<Integer>>read(dispensed, "$.data.lines[?(@.itemId == '" + given + "')].nursing.given")).containsExactly(0);
+
+        // The nurse gives one and holds the other with a reason; the doctor sees both, with the reason and the nurse.
+        String work = mvc.perform(get("/api/v1/treatments/nursing/worklist").with(nurse(NURSE_A, "TEST Nurse A")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String task1 = JsonPath.<List<String>>read(work, "$.data.patients[0].doses[?(@.prescriptionItemId == '" + given + "')].id").get(0);
+        String task2 = JsonPath.<List<String>>read(work, "$.data.patients[0].doses[?(@.prescriptionItemId == '" + held + "')].id").get(0);
+        record(task1, nurse(NURSE_A, "TEST Nurse A"), "{\"outcome\":\"GIVEN\"," + SCAN + "}", 200);
+        record(task2, nurse(NURSE_A, "TEST Nurse A"), "{\"outcome\":\"HELD\",\"reason\":\"TEST: patient nil by mouth\"," + SCAN + "}", 200);
+        String after = mvc.perform(get(url).with(doctor())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<Integer>>read(after, "$.data.lines[?(@.itemId == '" + given + "')].nursing.given")).containsExactly(1);
+        assertThat(JsonPath.<List<String>>read(after, "$.data.lines[?(@.itemId == '" + given + "')].nursing.last.byName")).containsExactly("TEST Nurse A");
+        assertThat(JsonPath.<List<String>>read(after, "$.data.lines[?(@.itemId == '" + held + "')].nursing.last.outcome")).containsExactly("HELD");
+        assertThat(JsonPath.<List<String>>read(after, "$.data.lines[?(@.itemId == '" + held + "')].nursing.last.reason")).containsExactly("TEST: patient nil by mouth");
+        assertThat(JsonPath.<List<Integer>>read(after, "$.data.lines[?(@.itemId == '" + held + "')].nursing.given")).containsExactly(0);
+
+        // The doctor stops the held medicine: order discontinued with the reason; what happened stays.
+        mvc.perform(post("/api/v1/treatments/prescriptions/" + rx2Id + "/items/" + held + "/discontinue").with(doctor())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"TEST: not needed\"}")).andExpect(status().isOk());
+        String stopped = mvc.perform(get(url).with(doctor())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<String>>read(stopped, "$.data.lines[?(@.itemId == '" + held + "')].orderStatus")).containsExactly("DISCONTINUED");
+        assertThat(JsonPath.<List<String>>read(stopped, "$.data.lines[?(@.itemId == '" + held + "')].orderStatusReason")).containsExactly("TEST: not needed");
+        assertThat(JsonPath.<List<Integer>>read(stopped, "$.data.lines[?(@.itemId == '" + held + "')].nursing.held")).containsExactly(1);
+
+        // The ward-round list counts the same events.
+        String overview = mvc.perform(post("/api/v1/treatments/admissions/overview").with(doctor()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"admissions\":[{\"admissionId\":\"%s\",\"encounterId\":\"%s\"}]}".formatted(adm, encounterOf.get(adm))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat((Integer) JsonPath.read(overview, "$.data[0].givenToday")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(overview, "$.data[0].heldToday")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(overview, "$.data[0].activeMedicines")).isEqualTo(2);
+        // Phase 23: the discharge-summary source of the admission carries the same medicine statuses (service token only).
+        var svc = jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE"))
+                .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("internal.service")));
+        String source = mvc.perform(get("/api/v1/treatments/internal/summary-source/admissions/" + adm + "?encounterId=" + encounterOf.get(adm)).with(svc)
+                        .header("X-Tenant-Id", TENANT.toString()).header("X-Hospital-Id", HOSPITAL.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<Object>>read(source, "$.data.encounters")).hasSize(1);
+        assertThat(JsonPath.<List<Integer>>read(source, "$.data.medications.lines[?(@.itemId == '" + given + "')].nursing.given")).containsExactly(1);
+        mvc.perform(get("/api/v1/treatments/internal/summary-source/admissions/" + adm).with(doctor())).andExpect(status().isForbidden());
+        // A nurse without treatment.read cannot use the doctor's list.
+        mvc.perform(post("/api/v1/treatments/admissions/overview").with(user(NURSE_A, "TEST Nurse A", "treatment.medication.administer"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"admissions\":[]}")).andExpect(status().isForbidden());
     }
 
     @Test

@@ -31,5 +31,8 @@ public record ClinicalOrderResponse(
         String cancellationReason,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID problemId,
+        String orderedByName,
+        String duplicateReason) {
 }

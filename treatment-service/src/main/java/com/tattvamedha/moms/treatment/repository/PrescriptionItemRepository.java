@@ -33,4 +33,13 @@ public interface PrescriptionItemRepository extends JpaRepository<PrescriptionIt
                                          @org.springframework.data.repository.query.Param("h") UUID h,
                                          @org.springframework.data.repository.query.Param("admissions") java.util.Collection<UUID> admissions,
                                          @org.springframework.data.repository.query.Param("encounters") java.util.Collection<UUID> encounters);
+
+    /** Every medicine line of an admission's encounters, cancelled prescriptions included (doctor's status view). */
+    @org.springframework.data.jpa.repository.Query("select i from PrescriptionItem i join fetch i.prescription p join fetch p.encounter e"
+            + " where i.tenantId = :t and i.hospitalId = :h and (e.admissionId in :admissions or e.id in :encounters)"
+            + " order by p.issuedAt desc, i.createdAt asc")
+    List<PrescriptionItem> allForAdmissions(@org.springframework.data.repository.query.Param("t") UUID t,
+                                            @org.springframework.data.repository.query.Param("h") UUID h,
+                                            @org.springframework.data.repository.query.Param("admissions") java.util.Collection<UUID> admissions,
+                                            @org.springframework.data.repository.query.Param("encounters") java.util.Collection<UUID> encounters);
 }

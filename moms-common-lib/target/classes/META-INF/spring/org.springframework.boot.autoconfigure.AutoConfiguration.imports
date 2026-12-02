@@ -1,5 +1,0 @@
-com.tattvamedha.moms.common.config.MomsPlatformAutoConfiguration
-com.tattvamedha.moms.common.config.JwtSecretGuard
-com.tattvamedha.moms.common.authz.MomsAuthzAutoConfiguration
-com.tattvamedha.moms.common.config.ClockTimeStorageAutoConfiguration
-com.tattvamedha.moms.common.config.MissingPrimitivesAutoConfiguration

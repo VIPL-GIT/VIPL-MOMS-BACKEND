@@ -1,8 +1,0 @@
-com\tattvamedha\moms\notification\push\FcmClientTest.class
-com\tattvamedha\moms\notification\integration\InboxAndTemplateIT.class
-com\tattvamedha\moms\notification\util\TemplateRendererTest.class
-com\tattvamedha\moms\notification\ModuleInfoControllerTest.class
-com\tattvamedha\moms\notification\entity\enums\NotificationChannelTest.class
-com\tattvamedha\moms\notification\integration\PushNotificationIT.class
-com\tattvamedha\moms\notification\push\GoogleAccessTokenProviderTest.class
-com\tattvamedha\moms\notification\util\RecipientNormalizerTest.class

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 /**
  * Patient search at hospital scope, written in SQL so PostgreSQL can use the trigram indexes (V7).
  *
- * <p>Every word of the search must match one of: first name, last name, mobile, UHID, ABHA number; a single-word
+ * <p>Every word of the search must match one of: first name, last name, mobile, UHID; a single-word
  * search also matches the MRN. The two sides are a UNION of index-backed lookups rather than one OR across two
  * tables, which the planner can only answer with a full scan. Returns one page of registration IDs (in order)
  * and the total; the caller loads the rows with their patient in one query.
@@ -57,8 +57,7 @@ public class PatientSearchQuery {
             hits.append(" AND (lower(p.first_name) LIKE :").append(k)
                     .append(" OR lower(p.last_name) LIKE :").append(k)
                     .append(" OR p.mobile LIKE :").append(k)
-                    .append(" OR lower(p.uhid) LIKE :").append(k)
-                    .append(" OR p.abha_number LIKE :").append(k).append(')');
+                    .append(" OR lower(p.uhid) LIKE :").append(k).append(')');
         }
         if (terms.size() == 1) {
             hits.append(" UNION SELECT r.id, r.registered_at, r.mrn, lower(p.first_name), p.uhid FROM patient_registrations r"
@@ -78,6 +77,64 @@ public class PatientSearchQuery {
             total[0] = n == null ? 0 : n;
         }
         return new PageOfIds(ids, total[0]);
+    }
+
+    /**
+     * One field only (search modes on the Patients page): UHID, MRN or mobile, partial match within this hospital.
+     * Names use {@link #search}; ABHA is exact and handled by {@link #registrationsOf}.
+     */
+    public PageOfIds searchField(UUID tenantId, UUID hospitalId, String field, String q, String status, String sortProperty,
+                                 boolean ascending, int page, int size) {
+        String term = q.trim().toLowerCase(Locale.ROOT);
+        if ("MOBILE".equals(field)) {
+            List<String> t = terms(q);
+            term = t.isEmpty() ? term : t.get(0);
+        }
+        var p = new MapSqlParameterSource().addValue("t", tenantId).addValue("h", hospitalId)
+                .addValue("limit", size).addValue("offset", (long) page * size)
+                .addValue("q", "%" + escape(term.length() > 40 ? term.substring(0, 40) : term) + "%");
+        String where = switch (field) {
+            case "UHID" -> " AND lower(p.uhid) LIKE :q";
+            case "MRN" -> " AND lower(r.mrn) LIKE :q";
+            case "MOBILE" -> " AND (p.mobile LIKE :q OR p.alternate_mobile LIKE :q)";
+            default -> throw new IllegalArgumentException(field);
+        };
+        if (status != null) {
+            p.addValue("status", status);
+            where += " AND p.status = :status";
+        }
+        String hits = "SELECT r.id, r.registered_at, r.mrn, lower(p.first_name) AS first_name, p.uhid FROM patient_registrations r"
+                + " JOIN patients p ON p.id = r.patient_id AND p.tenant_id = :t WHERE r.tenant_id = :t AND r.hospital_id = :h" + where;
+        List<UUID> ids = new ArrayList<>();
+        long[] total = {0};
+        jdbc.query("WITH hits AS (" + hits + ") SELECT id, count(*) OVER () AS total FROM hits ORDER BY "
+                + order(sortProperty, ascending, "") + " LIMIT :limit OFFSET :offset", p, rs -> {
+            ids.add(rs.getObject(1, UUID.class));
+            total[0] = rs.getLong(2);
+        });
+        if (ids.isEmpty() && page > 0) {
+            Long n = jdbc.queryForObject("WITH hits AS (" + hits + ") SELECT count(*) FROM hits", p, Long.class);
+            total[0] = n == null ? 0 : n;
+        }
+        return new PageOfIds(ids, total[0]);
+    }
+
+    /** This hospital's registrations of the given patients (exact ABHA search), newest first. */
+    public PageOfIds registrationsOf(UUID tenantId, UUID hospitalId, List<UUID> patientIds, String status, int page, int size) {
+        if (patientIds.isEmpty()) {
+            return new PageOfIds(List.of(), 0);
+        }
+        var p = new MapSqlParameterSource().addValue("t", tenantId).addValue("h", hospitalId).addValue("ids", patientIds)
+                .addValue("limit", size).addValue("offset", (long) page * size);
+        String where = " FROM patient_registrations r JOIN patients p ON p.id = r.patient_id"
+                + " WHERE r.tenant_id = :t AND r.hospital_id = :h AND r.patient_id IN (:ids)";
+        if (status != null) {
+            p.addValue("status", status);
+            where += " AND p.status = :status";
+        }
+        List<UUID> ids = jdbc.queryForList("SELECT r.id" + where + " ORDER BY r.registered_at DESC, r.id LIMIT :limit OFFSET :offset", p, UUID.class);
+        Long n = jdbc.queryForObject("SELECT count(*)" + where, p, Long.class);
+        return new PageOfIds(ids, n == null ? 0 : n);
     }
 
     /**

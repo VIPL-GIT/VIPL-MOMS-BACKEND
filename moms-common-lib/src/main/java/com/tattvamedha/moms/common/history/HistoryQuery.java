@@ -21,9 +21,16 @@ public record HistoryQuery(
         Set<String> categories,
         UUID encounterId,
         boolean patientAudience,
-        int limit) {
+        int limit,
+        /* Phase 25: events of one admission (all its encounters, orders, rounds, consultations). */
+        UUID admissionId) {
 
     public static final int MAX_LIMIT = 100;
+
+    public HistoryQuery(UUID tenantId, List<UUID> patientIds, List<UUID> hospitalIds, UUID actorId, HistoryCursor after, Instant from,
+                        Instant to, Set<String> categories, UUID encounterId, boolean patientAudience, int limit) {
+        this(tenantId, patientIds, hospitalIds, actorId, after, from, to, categories, encounterId, patientAudience, limit, null);
+    }
 
     public HistoryQuery {
         patientIds = patientIds == null ? List.of() : List.copyOf(patientIds);

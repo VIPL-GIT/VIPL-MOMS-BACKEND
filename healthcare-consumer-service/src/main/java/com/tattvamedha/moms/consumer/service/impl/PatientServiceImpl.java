@@ -80,6 +80,7 @@ public class PatientServiceImpl implements PatientService {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final com.tattvamedha.moms.common.outbox.OutboxService outbox;
     private final com.tattvamedha.moms.common.files.FileReferenceClient fileRefs;
+    private final com.tattvamedha.moms.consumer.abha.AbhaLinkService abhaLinks;
 
     // ---------------------------------------------------------------- registration
 
@@ -128,7 +129,8 @@ public class PatientServiceImpl implements PatientService {
         log.info("Registering new patient registrationType={}", request.registrationType());
 
         if (p.abhaNumber() != null) {
-            patients.findByTenantIdAndAbhaNumber(scope.tenantId(), p.abhaNumber()).ifPresent(existing -> {
+            abhaLinks.patientsWith(scope.tenantId(), p.abhaNumber()).stream().findFirst()
+                    .flatMap(id -> patients.findByIdAndTenantId(id, scope.tenantId())).ifPresent(existing -> {
                 throw new DuplicateResourceException("PATIENT_ABHA_EXISTS",
                         "A patient with this ABHA number is already registered (UHID " + existing.getUhid()
                                 + "). Use 'Register existing patient' instead.");
@@ -153,6 +155,11 @@ public class PatientServiceImpl implements PatientService {
         patients.save(patient);
 
         PatientRegistration registration = newRegistration(scope, patient, request.registrationType());
+        if (p.abhaNumber() != null || p.abhaAddress() != null) {
+            patients.flush(); // the link references the patient row
+            // Typed ABHA: kept as an unverified entry, never as a verified identity (Phase 22).
+            abhaLinks.recordManualEntry(scope.tenantId(), scope.hospitalId(), patient.getId(), p.abhaNumber(), p.abhaAddress());
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "PATIENT_REGISTERED",
                 "Patient", patient.getId(), patient.getId(), "New patient registered");
         log.info("Patient registered patientId={} uhid={} mrn={}", patient.getId(), patient.getUhid(), registration.getMrn());
@@ -222,12 +229,9 @@ public class PatientServiceImpl implements PatientService {
             throw new InvalidStateTransitionException("PATIENT_MERGED", "Merged patient records cannot be edited.");
         }
         validateDemographics(request);
-        if (request.abhaNumber() != null && !request.abhaNumber().equals(patient.getAbhaNumber())) {
-            patients.findByTenantIdAndAbhaNumber(scope.tenantId(), request.abhaNumber())
-                    .filter(other -> !other.getId().equals(patientId))
-                    .ifPresent(other -> {
-                        throw new DuplicateResourceException("PATIENT_ABHA_EXISTS", "This ABHA number belongs to another patient record.");
-                    });
+        if (request.abhaNumber() != null || request.abhaAddress() != null) {
+            // Same rules as registration: kept unverified; refused when it belongs to another record.
+            abhaLinks.recordManualEntry(scope.tenantId(), scope.hospitalId(), patientId, request.abhaNumber(), request.abhaAddress());
         }
         String nameBefore = fullName(patient);
         String mobileBefore = patient.getMobile();
@@ -311,7 +315,54 @@ public class PatientServiceImpl implements PatientService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<PatientView> search(String q, PatientStatus status, int page, int size, String sort) {
+        return search(q, null, status, page, size, sort);
+    }
+
+    /**
+     * Local search (this hospital's registrations only). {@code field}: ALL (default; an ABHA-shaped term is matched
+     * exactly), UHID, MRN, NAME, MOBILE or ABHA. ABHA matching is exact on the keyed hash, never partial, and never
+     * reaches outside the organisation: looking someone up nationally is ABDM verification, not search.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<PatientView> search(String q, String field, PatientStatus status, int page, int size, String sort) {
         Scope scope = scopes.hospitalScope();
+        String mode = field == null || field.isBlank() ? "ALL" : field.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!Set.of("ALL", "UHID", "MRN", "NAME", "MOBILE", "ABHA").contains(mode)) {
+            throw new BusinessRuleException("INVALID_SEARCH_FIELD", "Search by UHID, MRN, name, mobile or ABHA.");
+        }
+        boolean hasTerm = q != null && !q.isBlank();
+        if ("ABHA".equals(mode) && hasTerm && !com.tattvamedha.moms.consumer.abha.AbhaIdentifiers.looksLikeNumber(q)
+                && !com.tattvamedha.moms.consumer.abha.AbhaIdentifiers.looksLikeAddress(q)) {
+            throw new BusinessRuleException("INVALID_ABHA_SEARCH", "Enter the full 14-digit ABHA number or the full ABHA address (name@abdm).");
+        }
+        if (hasTerm && ("ABHA".equals(mode) || ("ALL".equals(mode) && (com.tattvamedha.moms.consumer.abha.AbhaIdentifiers.looksLikeNumber(q)
+                || com.tattvamedha.moms.consumer.abha.AbhaIdentifiers.looksLikeAddress(q))))) {
+            var pageable = PageRequests.of(page, size, null, SORTABLE, "registeredAt,desc");
+            var hits = searchQuery.registrationsOf(scope.tenantId(), scope.hospitalId(), abhaLinks.patientsWith(scope.tenantId(), q),
+                    status == null ? null : status.name(), pageable.getPageNumber(), pageable.getPageSize());
+            java.util.Map<UUID, PatientRegistration> found = new java.util.HashMap<>();
+            registrations.findByIdIn(hits.ids()).forEach(r -> found.put(r.getId(), r));
+            List<PatientView> rows = hits.ids().stream().map(found::get).filter(java.util.Objects::nonNull)
+                    .map(r -> view(r.getPatient(), r)).toList();
+            return PageResponse.of(new org.springframework.data.domain.PageImpl<>(rows, pageable, hits.total()), v -> v);
+        }
+        if (hasTerm && Set.of("UHID", "MRN", "MOBILE").contains(mode)) {
+            var pageable = PageRequests.of(page, size, sort, SORTABLE, "registeredAt,desc");
+            var order = pageable.getSort().stream().filter(o -> !o.getProperty().equals("id")).findFirst();
+            var hits = searchQuery.searchField(scope.tenantId(), scope.hospitalId(), mode, q, status == null ? null : status.name(),
+                    order.map(org.springframework.data.domain.Sort.Order::getProperty).orElse("registeredAt"),
+                    order.map(org.springframework.data.domain.Sort.Order::isAscending).orElse(false),
+                    pageable.getPageNumber(), pageable.getPageSize());
+            java.util.Map<UUID, PatientRegistration> byId = new java.util.HashMap<>();
+            registrations.findByIdIn(hits.ids()).forEach(r -> byId.put(r.getId(), r));
+            List<PatientView> rows = hits.ids().stream().map(byId::get).filter(java.util.Objects::nonNull)
+                    .map(r -> view(r.getPatient(), r)).toList();
+            return PageResponse.of(new org.springframework.data.domain.PageImpl<>(rows, pageable, hits.total()), v -> v);
+        }
+        if (hasTerm && "NAME".equals(mode) && q.chars().anyMatch(Character::isDigit)) {
+            throw new BusinessRuleException("INVALID_NAME_SEARCH", "A name search cannot contain digits.");
+        }
         var pageable = PageRequests.of(page, size, sort, SORTABLE, "registeredAt,desc");
         var order = pageable.getSort().stream().filter(o -> !o.getProperty().equals("id")).findFirst();
         String sortProperty = order.map(org.springframework.data.domain.Sort.Order::getProperty).orElse("registeredAt");
@@ -349,7 +400,9 @@ public class PatientServiceImpl implements PatientService {
         if (uhid != null && !uhid.isBlank()) {
             patients.findByTenantIdAndUhid(scope.tenantId(), uhid.trim()).ifPresent(found::add);
         } else if (abhaNumber != null && !abhaNumber.isBlank()) {
-            patients.findByTenantIdAndAbhaNumber(scope.tenantId(), abhaNumber.trim()).ifPresent(found::add);
+            // Exact match on the keyed hash; ABHA is never matched partially.
+            abhaLinks.patientsWith(scope.tenantId(), abhaNumber.trim())
+                    .forEach(id -> patients.findByIdAndTenantId(id, scope.tenantId()).ifPresent(found::add));
         } else if (mobile != null && dateOfBirth != null) {
             found.addAll(patients.findAll(Specs.<Patient>all(Specs.tenant(scope.tenantId()),
                     Specs.eq("mobile", mobile.trim()), Specs.eq("dateOfBirth", dateOfBirth))));
@@ -373,8 +426,15 @@ public class PatientServiceImpl implements PatientService {
         if (abha == null && (mobile == null || dob == null || firstName == null)) {
             return List.of();
         }
-        return patients.findPossibleDuplicates(scope.tenantId(), abha, mobile, dob, firstName == null ? "" : firstName)
-                .stream().map(p -> match(scope, p)).toList();
+        java.util.LinkedHashMap<UUID, Patient> out = new java.util.LinkedHashMap<>();
+        if (abha != null && !abha.isBlank()) {
+            abhaLinks.patientsWith(scope.tenantId(), abha).forEach(id -> patients.findByIdAndTenantId(id, scope.tenantId())
+                    .filter(p -> p.getStatus() != PatientStatus.MERGED).ifPresent(p -> out.put(p.getId(), p)));
+        }
+        if (mobile != null && dob != null && firstName != null) {
+            patients.findPossibleDuplicates(scope.tenantId(), null, mobile, dob, firstName).forEach(p -> out.putIfAbsent(p.getId(), p));
+        }
+        return out.values().stream().map(p -> match(scope, p)).toList();
     }
 
     @Override
@@ -457,18 +517,14 @@ public class PatientServiceImpl implements PatientService {
 
         // 3. Fill blank survivor demographics from the duplicate (never overwrite recorded values).
         java.util.List<String> filled = new java.util.ArrayList<>();
-        String abha = source.getAbhaNumber();
-        if (survivor.getAbhaNumber() == null && abha != null) {
-            source.setAbhaNumber(null); // unique per tenant: release it before the survivor takes it
-            patients.saveAndFlush(source);
-            survivor.setAbhaNumber(abha);
-            filled.add("abhaNumber");
+        // ABHA: the survivor keeps its own link; otherwise the duplicate's link moves (refused if both differ).
+        if (abhaLinks.transferOnMerge(scope.tenantId(), patientId, survivor.getId()) != null) {
+            filled.add("abha");
         }
         fill(filled, "dateOfBirth", survivor.getDateOfBirth(), source.getDateOfBirth(), survivor::setDateOfBirth);
         fill(filled, "mobile", survivor.getMobile(), source.getMobile(), survivor::setMobile);
         fill(filled, "alternateMobile", survivor.getAlternateMobile(), source.getAlternateMobile(), survivor::setAlternateMobile);
         fill(filled, "email", survivor.getEmail(), source.getEmail(), survivor::setEmail);
-        fill(filled, "abhaAddress", survivor.getAbhaAddress(), source.getAbhaAddress(), survivor::setAbhaAddress);
         fill(filled, "addressLine1", survivor.getAddressLine1(), source.getAddressLine1(), survivor::setAddressLine1);
         fill(filled, "city", survivor.getCity(), source.getCity(), survivor::setCity);
         fill(filled, "state", survivor.getState(), source.getState(), survivor::setState);
@@ -727,9 +783,10 @@ public class PatientServiceImpl implements PatientService {
 
     private PatientView view(Patient p, PatientRegistration r) {
         if (r == null) { // e.g. merge survivor not registered at the current hospital
-            return new PatientView(patientMapper.toResponse(p), null, null, null, null);
+            return new PatientView(patientMapper.toResponse(p), null, null, null, null, abhaLinks.summary(p.getTenantId(), p.getId()));
         }
-        return new PatientView(patientMapper.toResponse(p), r.getId(), r.getMrn(), r.getRegistrationType(), r.getRegisteredAt());
+        return new PatientView(patientMapper.toResponse(p), r.getId(), r.getMrn(), r.getRegistrationType(), r.getRegisteredAt(),
+                abhaLinks.summary(p.getTenantId(), p.getId()));
     }
 
     private PatientMatch match(Scope scope, Patient p) {

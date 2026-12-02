@@ -45,6 +45,15 @@ moms:
   integration:
     # AES-GCM key material for webhook secrets. MUST be overridden in every non-local environment.
     encryption-key: ${MOMS_INTEGRATION_ENCRYPTION_KEY:local-dev-only-integration-encryption-key-change-me}
+  abdm:
+    # ABDM gateway (Phase 22). Credentials are read from the environment only and never stored or returned.
+    sandbox:
+      gateway-url: ${ABDM_SANDBOX_GATEWAY_URL:https://dev.abdm.gov.in}
+    production:
+      # Issued with production access; intentionally no default.
+      gateway-url: ${ABDM_PRODUCTION_GATEWAY_URL:}
+    client-id: ${ABDM_CLIENT_ID:}
+    client-secret: ${ABDM_CLIENT_SECRET:}
   security:
     jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
     jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}

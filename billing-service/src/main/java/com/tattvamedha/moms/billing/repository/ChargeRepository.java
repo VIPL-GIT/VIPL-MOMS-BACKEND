@@ -21,4 +21,13 @@ public interface ChargeRepository extends JpaRepository<Charge, UUID>, JpaSpecif
     Optional<Charge> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     Optional<Charge> findByIdempotencyKey(String key);
     List<Charge> findByTenantIdAndHospitalIdAndSourceTypeAndSourceIdAndReversalOfIdIsNull(UUID t, UUID h, String sourceType, UUID sourceId);
+
+    List<Charge> findByAccountIdOrderByChargedAtAscCreatedAtAsc(UUID accountId);
+
+    List<Charge> findByAccountIdAndSourceTypeAndReversalOfIdIsNull(UUID accountId, String sourceType);
+
+    List<Charge> findByTenantIdAndHospitalIdAndAdmissionIdAndSourceTypeAndReversalOfIdIsNull(UUID t, UUID h, UUID admissionId, String sourceType);
+
+    @org.springframework.data.jpa.repository.Query("select c from Charge c where c.reversalOfId = :id")
+    List<Charge> reversalsOf(@org.springframework.data.repository.query.Param("id") UUID chargeId);
 }

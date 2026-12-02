@@ -26,5 +26,8 @@ public record InvoiceLineResponse(
         boolean active,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        BigDecimal discountAmount,
+        BigDecimal finalTaxAmount,
+        BigDecimal finalNetAmount) {
 }

@@ -21,4 +21,10 @@ public interface RefundRepository extends JpaRepository<Refund, UUID>, JpaSpecif
 
     Optional<Refund> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     List<Refund> findByPayment_Id(UUID paymentId);
+
+    List<Refund> findByAccountIdOrderByCreatedAtAsc(UUID accountId);
+
+    List<Refund> findByDeposit_Id(UUID depositId);
+
+    Optional<Refund> findByTenantIdAndHospitalIdAndIdempotencyKey(UUID t, UUID h, String key);
 }

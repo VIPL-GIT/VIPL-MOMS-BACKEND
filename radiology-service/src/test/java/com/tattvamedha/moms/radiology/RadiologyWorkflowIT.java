@@ -56,6 +56,7 @@ class RadiologyWorkflowIT {
     static final UUID HOSPITAL = UUID.randomUUID();
 
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean FileReferenceClient files;
 
     static JwtRequestPostProcessor staff(UUID staffId, String name, String... authorities) {
@@ -152,6 +153,13 @@ class RadiologyWorkflowIT {
                 .andExpect(jsonPath("$.data[0].previousImpression").value("No acute disease."))
                 .andExpect(jsonPath("$.data[0].impression").value("Small left pleural effusion."))
                 .andExpect(jsonPath("$.data[0].reason").value("Effusion missed on first read"));
+
+        // Phase 23: the summary source carries the current (amended) verified impression; staff tokens cannot read it.
+        String enc = jdbc.queryForObject("select encounter_id::text from imaging_orders where id = ?::uuid", String.class, id);
+        mvc.perform(get("/api/v1/radiology/internal/summary-source?encounterIds=" + enc).with(clinic()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].status").value("VERIFIED"))
+                .andExpect(jsonPath("$.data[0].impression").value("Small left pleural effusion."));
+        mvc.perform(get("/api/v1/radiology/internal/summary-source?encounterIds=" + enc).with(doctor)).andExpect(status().isForbidden());
     }
 
     /** Phase 20: an imaging order placed before its examination was configured gets the modality once it is set up. */

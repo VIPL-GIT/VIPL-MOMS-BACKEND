@@ -42,6 +42,9 @@ moms:
     enabled: true
     security:
       public-api-docs: ${MOMS_PUBLIC_API_DOCS:false}
+  identity:
+    # AES-GCM + HMAC key material for ABHA identifiers (Phase 22). MUST be overridden in every non-local environment.
+    encryption-key: ${MOMS_IDENTITY_ENCRYPTION_KEY:local-dev-only-identity-encryption-key-change-me}
   security:
     jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
     jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}

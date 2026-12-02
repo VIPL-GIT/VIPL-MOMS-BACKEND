@@ -46,6 +46,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class ImagingWorkflowService {
+
+    /** Phase 24: tells billing the service was performed (optional so unit tests can build this class without it). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.outbox.ChargePublisher chargeConfirmations;
+
     /** Queues push / in-app alerts through the outbox (optional so unit tests can construct this class without it). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.tattvamedha.moms.common.outbox.NotificationPublisher alerts;
@@ -238,6 +243,10 @@ public class ImagingWorkflowService {
         o.setPerformerName(com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
         o.setStatus(ImagingStatus.PERFORMED);
         notifyClinic(scope, o, "IN_PROGRESS", null);
+        if (chargeConfirmations != null && o.getClinicalOrderId() != null) {
+            // Phase 24: hospitals that bill diagnostics on performance release the held charge now (idempotent).
+            chargeConfirmations.confirmPerformed(scope.tenantId(), scope.hospitalId(), "CLINICAL_ORDER", o.getClinicalOrderId(), o.getPerformedAt());
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "IMAGING_PERFORMED", "ImagingOrder", o.getId(),
                 o.getPatientId(), o.getAccessionNumber());
         return mapper.toResponse(o);

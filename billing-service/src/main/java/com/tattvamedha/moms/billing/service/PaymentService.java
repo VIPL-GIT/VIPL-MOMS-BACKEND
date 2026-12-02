@@ -79,6 +79,11 @@ public class PaymentService {
     private final AuditPublisher audit;
     private final LedgerWriter ledger;
     private final NotificationPublisher notifications;
+    private final AccountService accounts;
+    private final AccountEvents events;
+
+    static final java.util.Set<PaymentMode> NEEDS_RECONCILIATION = java.util.EnumSet.of(PaymentMode.CARD, PaymentMode.UPI,
+            PaymentMode.NET_BANKING, PaymentMode.CHEQUE);
 
     // ------------------------------------------------------------------ payments
 
@@ -127,6 +132,7 @@ public class PaymentService {
             }
             deposit = deposits.lockById(r.depositId(), scope.tenantId(), scope.hospitalId())
                     .filter(d -> d.getPatientId().equals(inv.getPatientId()))
+                    .filter(d -> d.getAccountId() == null || inv.getAccountId() == null || d.getAccountId().equals(inv.getAccountId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Advance deposit"));
             if (deposit.getStatus() != DepositStatus.ACTIVE || deposit.getBalance().compareTo(r.amount()) < 0) {
                 throw new BusinessRuleException("DEPOSIT_INSUFFICIENT", "The deposit balance is insufficient.");
@@ -150,6 +156,8 @@ public class PaymentService {
         p.setReceivedBy(scope.actor().userId());
         p.setStatus(PaymentStatus.COMPLETED);
         p.setIdempotencyKey(idempotencyKey);
+        p.setAccountId(inv.getAccountId());
+        p.setReconciliationStatus(NEEDS_RECONCILIATION.contains(r.paymentMode()) ? "PENDING" : "NOT_REQUIRED");
         payments.saveAndFlush(p);
         inv.setPaidAmount(inv.getPaidAmount().add(r.amount()));
         invoices.recompute(inv);
@@ -160,6 +168,9 @@ public class PaymentService {
         }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PAYMENT_RECEIVED", "Payment",
                 p.getId(), inv.getPatientId(), r.amount() + " " + r.paymentMode());
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), deposit == null ? "PAYMENT_RECEIVED" : "DEPOSIT_APPLIED",
+                p.getReceiptNumber() + " " + r.paymentMode() + (deposit == null ? "" : " from " + deposit.getDepositNumber()) + " on " + inv.getInvoiceNumber(),
+                r.amount(), "Payment", p.getId());
         log.info("Payment received invoiceId={} receipt={} amount={} mode={}", inv.getId(), p.getReceiptNumber(), r.amount(), r.paymentMode());
         return invoices.detail(inv);
     }
@@ -191,6 +202,8 @@ public class PaymentService {
         }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PAYMENT_REVERSED", "Payment",
                 p.getId(), inv.getPatientId(), reason);
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "PAYMENT_REVERSED",
+                p.getReceiptNumber() + ": " + reason, p.getAmount(), "Payment", p.getId());
         return invoices.detail(inv);
     }
 
@@ -198,7 +211,16 @@ public class PaymentService {
 
     @Transactional
     public RefundResponse requestRefund(UUID invoiceId, RefundRequest r) {
+        return requestRefund(invoiceId, r, null);
+    }
+
+    @Transactional
+    public RefundResponse requestRefund(UUID invoiceId, RefundRequest r, String idempotencyKey) {
         Scope scope = scopes.hospitalScope();
+        var replay = replayRefund(scope, idempotencyKey);
+        if (replay != null) {
+            return replay;
+        }
         Invoice inv = invoices.lock(scope, invoiceId);
         Payment p = payments.findByIdAndTenantIdAndHospitalId(r.paymentId(), scope.tenantId(), scope.hospitalId())
                 .filter(x -> x.getInvoice().getId().equals(invoiceId))
@@ -223,9 +245,14 @@ public class PaymentService {
         f.setRefundMode(r.refundMode());
         f.setStatus(RefundStatus.REQUESTED);
         f.setRequestedBy(scope.actor().userId());
+        f.setAccountId(inv.getAccountId());
+        f.setPatientId(inv.getPatientId());
+        f.setIdempotencyKey(blankToNull(idempotencyKey));
         refunds.save(f);
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "REFUND_REQUESTED", "Refund",
                 f.getId(), inv.getPatientId(), r.amount() + ": " + r.reason());
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "REFUND_REQUESTED",
+                f.getRefundNumber() + " against " + p.getReceiptNumber() + ": " + r.reason(), r.amount(), "Refund", f.getId());
         return refundMapper.toResponse(f);
     }
 
@@ -242,8 +269,9 @@ public class PaymentService {
         f.setStatus(RefundStatus.APPROVED);
         f.setApprovedBy(scope.actor().userId());
         f.setApprovedAt(Instant.now());
+        events.record(scope.tenantId(), scope.hospitalId(), f.getAccountId(), "REFUND_APPROVED", f.getRefundNumber(), f.getAmount(), "Refund", f.getId());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "REFUND_APPROVED", "Refund",
-                f.getId(), f.getInvoice().getPatientId(), null);
+                f.getId(), patientOf(f), null);
         return refundMapper.toResponse(f);
     }
 
@@ -256,8 +284,9 @@ public class PaymentService {
         }
         f.setStatus(RefundStatus.REJECTED);
         f.setRejectionReason(reason);
+        events.record(scope.tenantId(), scope.hospitalId(), f.getAccountId(), "REFUND_REJECTED", f.getRefundNumber() + ": " + reason, f.getAmount(), "Refund", f.getId());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "REFUND_REJECTED", "Refund",
-                f.getId(), f.getInvoice().getPatientId(), reason);
+                f.getId(), patientOf(f), reason);
         return refundMapper.toResponse(f);
     }
 
@@ -267,6 +296,28 @@ public class PaymentService {
         Refund f = refund(scope, refundId);
         if (f.getStatus() != RefundStatus.APPROVED) {
             throw new InvalidStateTransitionException("Only an approved refund can be paid out.");
+        }
+        if (f.getDeposit() != null) {
+            Deposit d = deposits.lockById(f.getDeposit().getId(), scope.tenantId(), scope.hospitalId()).orElseThrow();
+            if (d.getBalance().compareTo(f.getAmount()) < 0) {
+                throw new BusinessRuleException("REFUND_EXCEEDS_DEPOSIT", "The deposit balance (" + d.getBalance().toPlainString()
+                        + ") is now less than this refund; it was used against a bill after the refund was approved.");
+            }
+            d.setBalance(d.getBalance().subtract(f.getAmount()));
+            d.setRefundedAmount(d.getRefundedAmount().add(f.getAmount()));
+            if (d.getBalance().signum() == 0) {
+                d.setStatus(d.getRefundedAmount().compareTo(d.getAmount()) == 0 ? DepositStatus.REFUNDED : DepositStatus.EXHAUSTED);
+            }
+            f.setStatus(RefundStatus.PAID);
+            f.setPaidAt(Instant.now());
+            f.setTransactionReference(transactionReference);
+            ledger.debit(scope.tenantId(), scope.hospitalId(), LedgerEntryType.DEPOSIT_REFUNDED, d.getPatientId(), null,
+                    "REFUND", f.getId(), f.getAmount(), "Deposit refund " + f.getRefundNumber() + " of " + d.getDepositNumber());
+            audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "DEPOSIT_REFUND_PAID", "Refund",
+                    f.getId(), d.getPatientId(), f.getAmount().toPlainString());
+            events.record(scope.tenantId(), scope.hospitalId(), f.getAccountId(), "DEPOSIT_REFUNDED",
+                    f.getRefundNumber() + " of " + d.getDepositNumber(), f.getAmount(), "Refund", f.getId());
+            return refundMapper.toResponse(f);
         }
         Invoice inv = invoices.lock(scope, f.getInvoice().getId());
         f.setStatus(RefundStatus.PAID);
@@ -281,7 +332,28 @@ public class PaymentService {
                 "REFUND", f.getId(), f.getAmount(), "Refund " + f.getRefundNumber());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "REFUND_PAID", "Refund",
                 f.getId(), inv.getPatientId(), f.getAmount().toPlainString());
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "REFUND_PAID", f.getRefundNumber(), f.getAmount(), "Refund", f.getId());
         return refundMapper.toResponse(f);
+    }
+
+    private static UUID patientOf(Refund f) {
+        return f.getPatientId() != null ? f.getPatientId() : f.getInvoice() != null ? f.getInvoice().getPatientId()
+                : f.getDeposit() != null ? f.getDeposit().getPatientId() : null;
+    }
+
+    private RefundResponse replayRefund(Scope scope, String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        if (key.length() > 100) {
+            throw new BusinessRuleException("IDEMPOTENCY_KEY_INVALID", "The request reference is too long.");
+        }
+        return refunds.findByTenantIdAndHospitalIdAndIdempotencyKey(scope.tenantId(), scope.hospitalId(), key)
+                .map(refundMapper::toResponse).orElse(null);
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s;
     }
 
     private Refund refund(Scope scope, UUID id) {
@@ -293,9 +365,33 @@ public class PaymentService {
 
     @Transactional
     public DepositResponse collectDeposit(DepositRequest r) {
+        return collectDeposit(r, null);
+    }
+
+    /**
+     * An advance. With an admission it is held on the admission's account (opened if needed). The Idempotency-Key makes
+     * a repeated submission (double click, network retry) return the first deposit instead of collecting twice.
+     */
+    @Transactional
+    public DepositResponse collectDeposit(DepositRequest r, String idempotencyKey) {
         Scope scope = scopes.hospitalScope();
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 100) {
+            throw new BusinessRuleException("IDEMPOTENCY_KEY_REQUIRED", "Deposits must include an Idempotency-Key header.");
+        }
+        var replay = deposits.findByTenantIdAndHospitalIdAndIdempotencyKey(scope.tenantId(), scope.hospitalId(), idempotencyKey);
+        if (replay.isPresent()) {
+            return depositMapper.toResponse(replay.get());
+        }
         if (r.paymentMode() == PaymentMode.DEPOSIT || r.paymentMode() == PaymentMode.INSURANCE) {
             throw new BusinessRuleException("INVALID_DEPOSIT_MODE", "Advance deposits must be paid by cash, card, UPI, net banking or cheque.");
+        }
+        if (NEEDS_RECONCILIATION.contains(r.paymentMode()) && (r.transactionReference() == null || r.transactionReference().isBlank())) {
+            throw new BusinessRuleException("TRANSACTION_REFERENCE_REQUIRED", "Enter the card / UPI / bank / cheque reference.");
+        }
+        UUID accountId = null;
+        if (r.admissionId() != null) {
+            accountId = accounts.resolve(scope.tenantId(), scope.hospitalId(), r.patientId(), r.patientName(), null, null,
+                    r.admissionId(), "DEPOSIT", null, Instant.now()).getId();
         }
         Deposit d = new Deposit();
         d.setTenantId(scope.tenantId());
@@ -310,19 +406,30 @@ public class PaymentService {
         d.setTransactionReference(r.transactionReference());
         d.setReceivedAt(Instant.now());
         d.setStatus(DepositStatus.ACTIVE);
-        deposits.save(d);
+        d.setAccountId(accountId);
+        d.setIdempotencyKey(idempotencyKey);
+        d.setReceivedBy(scope.actor().userId());
+        d.setReconciliationStatus(NEEDS_RECONCILIATION.contains(r.paymentMode()) ? "PENDING" : "NOT_REQUIRED");
+        deposits.saveAndFlush(d);
         ledger.credit(scope.tenantId(), scope.hospitalId(), LedgerEntryType.DEPOSIT_RECEIVED, r.patientId(), null,
                 "DEPOSIT", d.getId(), r.amount(), "Advance " + d.getDepositNumber());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "DEPOSIT_RECEIVED", "Deposit",
                 d.getId(), r.patientId(), r.amount().toPlainString());
+        events.record(scope.tenantId(), scope.hospitalId(), accountId, "DEPOSIT_RECEIVED",
+                d.getDepositNumber() + " " + r.paymentMode(), r.amount(), "Deposit", d.getId());
         return depositMapper.toResponse(d);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<DepositResponse> deposits(UUID patientId, UUID admissionId, int page, int size) {
+        return deposits(patientId, admissionId, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<DepositResponse> deposits(UUID patientId, UUID admissionId, UUID accountId, int page, int size) {
         Scope scope = scopes.hospitalScope();
         var spec = Specs.<Deposit>all(Specs.hospital(scope.tenantId(), scope.hospitalId()), Specs.eq("patientId", patientId),
-                Specs.eq("admissionId", admissionId));
+                Specs.eq("admissionId", admissionId), Specs.eq("accountId", accountId));
         return PageResponse.of(deposits.findAll(spec, PageRequests.of(page, size, "receivedAt,desc", Set.of("receivedAt"), "receivedAt,desc")),
                 depositMapper::toResponse);
     }
@@ -330,9 +437,14 @@ public class PaymentService {
     /** Refund work-queue for approvers and cashiers (scoped to the caller's hospital). */
     @Transactional(readOnly = true)
     public PageResponse<RefundResponse> refunds(RefundStatus status, UUID invoiceId, int page, int size) {
+        return refunds(status, invoiceId, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<RefundResponse> refunds(RefundStatus status, UUID invoiceId, UUID depositId, UUID accountId, int page, int size) {
         Scope scope = scopes.hospitalScope();
         var spec = Specs.<Refund>all(Specs.hospital(scope.tenantId(), scope.hospitalId()), Specs.eq("status", status),
-                Specs.eq("invoice.id", invoiceId));
+                Specs.eq("invoice.id", invoiceId), Specs.eq("deposit.id", depositId), Specs.eq("accountId", accountId));
         return PageResponse.of(refunds.findAll(spec, PageRequests.of(page, size, "createdAt,desc", Set.of("createdAt"), "createdAt,desc")),
                 refundMapper::toResponse);
     }
@@ -346,8 +458,11 @@ public class PaymentService {
         if (inv.getStatus() == InvoiceStatus.DRAFT || inv.getStatus() == InvoiceStatus.CANCELLED) {
             throw new InvalidStateTransitionException("Claims can be raised only on issued invoices.");
         }
-        if (r.claimedAmount().compareTo(inv.getTotalAmount()) > 0) {
-            throw new BusinessRuleException("CLAIM_EXCEEDS_INVOICE", "The claimed amount exceeds the invoice total.");
+        BigDecimal claimable = inv.getPayerAmount().signum() > 0 ? inv.getPayerAmount().subtract(inv.getPayerSettledAmount()) : inv.getTotalAmount();
+        if (r.claimedAmount().compareTo(claimable) > 0) {
+            throw new BusinessRuleException("CLAIM_EXCEEDS_INVOICE", inv.getPayerAmount().signum() > 0
+                    ? "The claimed amount exceeds the payer's share of this invoice (" + claimable.toPlainString() + ")."
+                    : "The claimed amount exceeds the invoice total.");
         }
         InsuranceClaim c = new InsuranceClaim();
         c.setTenantId(scope.tenantId());
@@ -361,7 +476,11 @@ public class PaymentService {
         c.setPreAuthorizationNumber(r.preAuthorizationNumber());
         c.setClaimedAmount(r.claimedAmount());
         c.setStatus(ClaimStatus.DRAFT);
+        c.setAccountId(inv.getAccountId());
+        c.setPayerType(inv.getPayerType() == null ? null : inv.getPayerType().name());
         claims.save(c);
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "CLAIM_CREATED",
+                c.getClaimNumber() + " to " + r.insurerName() + " on " + inv.getInvoiceNumber(), r.claimedAmount(), "InsuranceClaim", c.getId());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "CLAIM_CREATED", "InsuranceClaim",
                 c.getId(), c.getPatientId(), r.claimedAmount().toPlainString());
         return claimMapper.toResponse(c);
@@ -401,6 +520,21 @@ public class PaymentService {
                 }
                 c.setSettledAmount(r.settledAmount());
                 c.setSettledAt(Instant.now());
+                Invoice inv = invoices.lock(scope, c.getInvoice().getId());
+                inv.setPayerSettledAmount(inv.getPayerSettledAmount().add(r.settledAmount()));
+                if (inv.getPayerAmount().signum() == 0) {
+                    // Legacy claim on an invoice issued before payer split: the settlement pays the patient's balance.
+                    inv.setPayerAmount(r.settledAmount().min(inv.getTotalAmount()));
+                }
+                invoices.recompute(inv);
+                if (inv.getStatus() != InvoiceStatus.CANCELLED) {
+                    inv.setStatus(inv.getBalanceDue().signum() == 0 ? InvoiceStatus.PAID
+                            : inv.getPaidAmount().signum() > 0 ? InvoiceStatus.PARTIALLY_PAID : InvoiceStatus.ISSUED);
+                }
+                ledger.credit(scope.tenantId(), scope.hospitalId(), LedgerEntryType.PAYER_SETTLEMENT, inv.getPatientId(), inv.getId(),
+                        "CLAIM", c.getId(), r.settledAmount(), "Settlement " + c.getClaimNumber() + " by " + c.getInsurerName());
+                events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "PAYER_SETTLED",
+                        c.getClaimNumber() + " by " + c.getInsurerName() + " on " + inv.getInvoiceNumber(), r.settledAmount(), "InsuranceClaim", c.getId());
             }
             default -> { }
         }
@@ -418,6 +552,122 @@ public class PaymentService {
                 Specs.eq("patientId", patientId));
         return PageResponse.of(claims.findAll(spec, PageRequests.of(page, size, "createdAt,desc", Set.of("createdAt"), "createdAt,desc")),
                 claimMapper::toResponse);
+    }
+
+    // ------------------------------------------------------------------ Phase 24: deposit refunds, payer shortfall, reconciliation
+
+    /** Refund of an unused advance (maker): approved and paid out by someone else through the refund queue. */
+    @Transactional
+    public RefundResponse requestDepositRefund(UUID depositId, DepositRefundRequest r, String idempotencyKey) {
+        Scope scope = scopes.hospitalScope();
+        var replay = replayRefund(scope, idempotencyKey);
+        if (replay != null) {
+            return replay;
+        }
+        Deposit d = deposits.lockById(depositId, scope.tenantId(), scope.hospitalId())
+                .orElseThrow(() -> new ResourceNotFoundException("Advance deposit"));
+        if (r.refundMode() == PaymentMode.DEPOSIT || r.refundMode() == PaymentMode.INSURANCE) {
+            throw new BusinessRuleException("INVALID_REFUND_MODE", "Refund by cash, card, UPI, net banking or cheque.");
+        }
+        BigDecimal reserved = refunds.findByDeposit_Id(d.getId()).stream()
+                .filter(x -> x.getStatus() == RefundStatus.REQUESTED || x.getStatus() == RefundStatus.APPROVED)
+                .map(Refund::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal available = d.getBalance().subtract(reserved);
+        if (r.amount().compareTo(available) > 0) {
+            throw new BusinessRuleException("REFUND_EXCEEDS_DEPOSIT", "Refund exceeds the unused deposit (" + available.max(BigDecimal.ZERO).toPlainString() + ").");
+        }
+        Refund f = new Refund();
+        f.setTenantId(scope.tenantId());
+        f.setHospitalId(scope.hospitalId());
+        f.setRefundNumber(numbers.next(scope.tenantId(), scope.hospitalId(), "RFD"));
+        f.setDeposit(d);
+        f.setAccountId(d.getAccountId());
+        f.setPatientId(d.getPatientId());
+        f.setAmount(r.amount());
+        f.setReason(r.reason().trim());
+        f.setRefundMode(r.refundMode());
+        f.setStatus(RefundStatus.REQUESTED);
+        f.setRequestedBy(scope.actor().userId());
+        f.setIdempotencyKey(blankToNull(idempotencyKey));
+        refunds.save(f);
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "DEPOSIT_REFUND_REQUESTED", "Refund",
+                f.getId(), d.getPatientId(), r.amount() + ": " + r.reason());
+        events.record(scope.tenantId(), scope.hospitalId(), d.getAccountId(), "DEPOSIT_REFUND_REQUESTED",
+                f.getRefundNumber() + " of " + d.getDepositNumber() + ": " + r.reason(), r.amount(), "Refund", f.getId());
+        return refundMapper.toResponse(f);
+    }
+
+    public record DepositRefundRequest(
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin(value = "0.01", message = "Amount must be greater than zero")
+            @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal amount,
+            @jakarta.validation.constraints.NotNull PaymentMode refundMode,
+            @jakarta.validation.constraints.NotBlank(message = "Refund reason is required") @jakarta.validation.constraints.Size(max = 500) String reason) {
+    }
+
+    /**
+     * Moves part of the payer's unpaid share to the patient (claim rejected or settled short). The invoice keeps its
+     * total; only the split changes, with the reason recorded.
+     */
+    @Transactional
+    public InvoiceDetail transferPayerShortfall(UUID invoiceId, BigDecimal amount, String reason) {
+        Scope scope = scopes.hospitalScope();
+        Invoice inv = invoices.lock(scope, invoiceId);
+        if (inv.getStatus() == InvoiceStatus.DRAFT || inv.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new InvalidStateTransitionException("INVOICE_NOT_ISSUED", "Only an issued invoice has a payer share.");
+        }
+        boolean openClaim = claims.findByInvoice_Id(inv.getId()).stream().anyMatch(c -> c.getStatus() == ClaimStatus.SUBMITTED
+                || c.getStatus() == ClaimStatus.QUERY_RAISED || c.getStatus() == ClaimStatus.APPROVED || c.getStatus() == ClaimStatus.PARTIALLY_APPROVED);
+        if (openClaim) {
+            throw new BusinessRuleException("CLAIM_STILL_OPEN", "A claim on this invoice is still open; settle or reject it first.");
+        }
+        BigDecimal unpaid = inv.getPayerAmount().subtract(inv.getPayerSettledAmount());
+        if (amount.signum() <= 0 || amount.compareTo(unpaid) > 0) {
+            throw new BusinessRuleException("SHORTFALL_INVALID", "Enter an amount up to the payer's unpaid share (" + unpaid.toPlainString() + ").");
+        }
+        inv.setPayerAmount(inv.getPayerAmount().subtract(amount));
+        invoices.recompute(inv);
+        if (inv.getBalanceDue().signum() > 0) {
+            inv.setStatus(inv.getPaidAmount().signum() > 0 ? InvoiceStatus.PARTIALLY_PAID : InvoiceStatus.ISSUED);
+        }
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PAYER_SHORTFALL_TO_PATIENT", "Invoice",
+                inv.getId(), inv.getPatientId(), amount + ": " + reason);
+        events.record(scope.tenantId(), scope.hospitalId(), inv.getAccountId(), "PAYER_SHORTFALL_TO_PATIENT",
+                inv.getInvoiceNumber() + ": " + reason, amount, "Invoice", inv.getId());
+        return invoices.detail(inv);
+    }
+
+    /**
+     * A card / UPI / bank / cheque reference checked against the bank or gateway statement. Until then receipts say
+     * the reference is not yet reconciled: a typed reference is not proof of payment.
+     */
+    @Transactional
+    public Map<String, Object> reconcile(String kind, UUID id, String status, String note) {
+        Scope scope = scopes.hospitalScope();
+        if (!Set.of("RECONCILED", "DISPUTED").contains(status)) {
+            throw new BusinessRuleException("INVALID_RECONCILIATION", "Mark the reference as reconciled or disputed.");
+        }
+        if ("deposit".equals(kind)) {
+            Deposit d = deposits.lockById(id, scope.tenantId(), scope.hospitalId()).orElseThrow(() -> new ResourceNotFoundException("Advance deposit"));
+            if ("NOT_REQUIRED".equals(d.getReconciliationStatus())) {
+                throw new BusinessRuleException("RECONCILIATION_NOT_REQUIRED", "Cash needs no reconciliation.");
+            }
+            d.setReconciliationStatus(status);
+            events.record(scope.tenantId(), scope.hospitalId(), d.getAccountId(), "DEPOSIT_" + status, d.getDepositNumber() + ": " + note, d.getAmount(), "Deposit", d.getId());
+            audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "DEPOSIT_" + status, "Deposit", d.getId(), d.getPatientId(), note);
+            return Map.of("id", d.getId(), "reconciliationStatus", status);
+        }
+        Payment p = payments.findByIdAndTenantIdAndHospitalId(id, scope.tenantId(), scope.hospitalId())
+                .orElseThrow(() -> new ResourceNotFoundException("Payment"));
+        if ("NOT_REQUIRED".equals(p.getReconciliationStatus())) {
+            throw new BusinessRuleException("RECONCILIATION_NOT_REQUIRED", "Cash and deposit adjustments need no reconciliation.");
+        }
+        p.setReconciliationStatus(status);
+        p.setReconciledBy(scope.actor().userId());
+        p.setReconciledAt(Instant.now());
+        p.setReconciliationNote(note);
+        events.record(scope.tenantId(), scope.hospitalId(), p.getAccountId(), "PAYMENT_" + status, p.getReceiptNumber() + ": " + note, p.getAmount(), "Payment", p.getId());
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PAYMENT_" + status, "Payment", p.getId(), p.getPatientId(), note);
+        return Map.of("id", p.getId(), "reconciliationStatus", status);
     }
 
     @Transactional(readOnly = true)

@@ -55,4 +55,13 @@ public class InvoiceLine extends HospitalScopedEntity {
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
+
+    @Column(name = "discount_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(name = "final_tax_amount")
+    private BigDecimal finalTaxAmount;
+
+    @Column(name = "final_net_amount")
+    private BigDecimal finalNetAmount;
 }

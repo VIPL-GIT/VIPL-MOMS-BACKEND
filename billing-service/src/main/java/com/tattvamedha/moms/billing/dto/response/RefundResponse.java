@@ -28,5 +28,8 @@ public record RefundResponse(
         String rejectionReason,
         Instant createdAt,
         Instant updatedAt,
-        long version) {
+        long version,
+        UUID accountId,
+        UUID depositId,
+        UUID patientId) {
 }

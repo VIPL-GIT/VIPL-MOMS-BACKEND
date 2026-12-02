@@ -22,4 +22,12 @@ public interface ClinicalOrderRepository extends JpaRepository<ClinicalOrder, UU
 
     Optional<ClinicalOrder> findByIdAndTenantIdAndHospitalId(UUID id, UUID tenantId, UUID hospitalId);
     List<ClinicalOrder> findByEncounter_IdOrderByOrderedAtAsc(UUID encounterId);
+
+    /** Investigation and procedure orders of an admission's encounters. */
+    @Query("select o from ClinicalOrder o join fetch o.encounter e where o.tenantId = :t and o.hospitalId = :h"
+            + " and (e.admissionId in :admissions or e.id in :encounters) order by o.orderedAt desc")
+    List<ClinicalOrder> forAdmissions(@org.springframework.data.repository.query.Param("t") UUID t,
+                                      @org.springframework.data.repository.query.Param("h") UUID h,
+                                      @org.springframework.data.repository.query.Param("admissions") java.util.Collection<UUID> admissions,
+                                      @org.springframework.data.repository.query.Param("encounters") java.util.Collection<UUID> encounters);
 }

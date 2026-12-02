@@ -46,6 +46,9 @@ public class NursingCareController {
     private final NursingCareService care;
     private final ClinicalFollowThroughService followThrough;
     private final ScopeResolver scopes;
+    /** Phase 25: open consultation requests close with the admission. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.treatment.careteam.ConsultationService consultations;
 
     @GetMapping("/nursing/worklist")
     @Operation(summary = "My ward queue: patients of the wards I cover now, with due doses, infusions and alerts")
@@ -130,6 +133,9 @@ public class NursingCareController {
     @PreAuthorize("hasAuthority('internal.service')")
     public ApiResponse<Integer> close(@PathVariable UUID admissionId) {
         Scope scope = scopes.hospitalScope();
+        if (consultations != null) {
+            consultations.closeForAdmission(scope, admissionId, "Patient discharged");
+        }
         return ApiResponse.ok(care.onAdmissionClosed(scope.tenantId(), scope.hospitalId(), admissionId, "Patient discharged"));
     }
 }

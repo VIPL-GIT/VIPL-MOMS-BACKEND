@@ -58,4 +58,19 @@ public class Payment extends HospitalScopedEntity {
 
     @Column(name = "reversal_reason", length = 500)
     private String reversalReason;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "reconciliation_status", nullable = false, length = 20)
+    private String reconciliationStatus = "NOT_REQUIRED";
+
+    @Column(name = "reconciled_by")
+    private UUID reconciledBy;
+
+    @Column(name = "reconciled_at")
+    private Instant reconciledAt;
+
+    @Column(name = "reconciliation_note", length = 500)
+    private String reconciliationNote;
 }

@@ -5,5 +5,7 @@ public enum PayerType {
     SELF,
     INSURANCE,
     CORPORATE,
-    GOVERNMENT_SCHEME
+    GOVERNMENT_SCHEME,
+    TPA,
+    OTHER
 }

@@ -41,9 +41,10 @@ public class PatientTimelineController {
             @RequestParam(required = false) String categories,
             @RequestParam(required = false) UUID hospitalId,
             @RequestParam(required = false) UUID encounterId,
+            @RequestParam(required = false) UUID admissionId,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(timeline.forStaff(patientId, cursor, start(from), to == null ? null : start(to.plusDays(1)),
-                categories, hospitalId, encounterId, size));
+                categories, hospitalId, encounterId, admissionId, size));
     }
 
     /** MOMS Patient app: only a patient linked to the signed-in account; only patient-appropriate events. */

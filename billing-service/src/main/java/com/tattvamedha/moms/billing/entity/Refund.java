@@ -22,12 +22,12 @@ public class Refund extends HospitalScopedEntity {
     @Column(name = "refund_number", nullable = false, updatable = false, length = 30)
     private String refundNumber;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "invoice_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "invoice_id", updatable = false)
     private Invoice invoice;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "payment_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payment_id", updatable = false)
     private Payment payment;
 
     @Column(name = "amount", nullable = false, precision = 14, scale = 2)
@@ -61,4 +61,17 @@ public class Refund extends HospitalScopedEntity {
 
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
+
+    @Column(name = "account_id")
+    private UUID accountId;
+
+    @Column(name = "patient_id")
+    private UUID patientId;
+
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
+    @jakarta.persistence.ManyToOne(fetch = jakarta.persistence.FetchType.LAZY)
+    @jakarta.persistence.JoinColumn(name = "deposit_id", updatable = false)
+    private Deposit deposit;
 }

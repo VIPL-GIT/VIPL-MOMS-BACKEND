@@ -72,4 +72,15 @@ public class ClinicalOrder extends HospitalScopedEntity {
 
     @Column(name = "cancellation_reason", length = 500)
     private String cancellationReason;
+
+    /** Phase 25: the admission problem this investigation is for. */
+    @Column(name = "problem_id")
+    private UUID problemId;
+
+    @Column(name = "ordered_by_name", length = 200)
+    private String orderedByName;
+
+    /** Phase 25: why a possible repeat of the same test was ordered anyway. */
+    @Column(name = "duplicate_reason", length = 500)
+    private String duplicateReason;
 }
