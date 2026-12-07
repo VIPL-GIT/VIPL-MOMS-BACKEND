@@ -22,6 +22,27 @@ public interface AppointmentService {
 
     AppointmentResponse book(BookAppointmentRequest request);
 
+    /**
+     * A booking made by a patient online. {@code holdFor} set: the slot is held as PENDING_PAYMENT for that long
+     * (when the consultation has a fee); otherwise the patient pays at the hospital.
+     */
+    record OnlineBooking(UUID userId, java.time.Duration holdFor) {
+    }
+
+    AppointmentResponse bookOnline(BookAppointmentRequest request, OnlineBooking online);
+
+    /** Records the payment intent started for a held booking (hospital scope). */
+    AppointmentResponse paymentStarted(UUID id, UUID intentId);
+
+    /** Confirms a held booking whose payment succeeded (idempotent; no request scope needed). */
+    AppointmentResponse paymentSucceeded(UUID appointmentId, UUID intentId, String reference);
+
+    /** Releases a held booking whose hold has run out; false when it was no longer held. */
+    boolean expireHold(UUID appointmentId);
+
+    /** Marks a refund of an online payment as done. */
+    void refundRecorded(UUID appointmentId, String reference);
+
     AppointmentResponse get(UUID id);
 
     PageResponse<AppointmentResponse> list(LocalDate date, UUID doctorId, UUID departmentId, UUID patientId,

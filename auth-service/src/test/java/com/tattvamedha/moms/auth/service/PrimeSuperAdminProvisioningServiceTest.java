@@ -77,8 +77,8 @@ class PrimeSuperAdminProvisioningServiceTest {
         when(users.countByPrimeSuperAdminTrue()).thenReturn(0L);
         when(users.findByPrimeSuperAdminTrue()).thenReturn(Optional.empty());
         when(users.existsByNormalizedUsername("prime.admin")).thenReturn(false);
-        when(users.existsByNormalizedEmail("prime.admin@moms.local")).thenReturn(false);
-        when(users.existsByNormalizedMobile("+919876543210")).thenReturn(false);
+        when(users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, "prime.admin@moms.local")).thenReturn(false);
+        when(users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, "+919876543210")).thenReturn(false);
         when(users.save(any(UserAccount.class))).thenAnswer(invocation -> {
             UserAccount user = invocation.getArgument(0);
             user.setId(UUID.randomUUID());

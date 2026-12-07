@@ -336,8 +336,12 @@ class WardNursingIT {
     @Test
     void anyDoctorsRoundKeepsWhoSawThePatientAndWhoWroteItDown() throws Exception {
         UUID cardio = UUID.randomUUID();
-        org.mockito.Mockito.doReturn(new ClinicianRef(cardio, TENANT, "Dr. TEST Cardio", "DOCTOR", "ACTIVE", true, true, List.of(UUID.randomUUID())))
+        UUID cardioDept = UUID.randomUUID();
+        org.mockito.Mockito.doReturn(new ClinicianRef(cardio, TENANT, "Dr. TEST Cardio", "DOCTOR", "ACTIVE", true, true, List.of(cardioDept)))
                 .when(references).clinician(any(), eq(cardio), any(), anyList());
+        org.mockito.Mockito.doReturn(new com.tattvamedha.moms.common.client.ReferenceDataClient.DepartmentRef(cardioDept, TENANT, HOSPITAL, "CARD",
+                        "TEST Cardiology", "ACTIVE"))
+                .when(references).activeDepartment(any(), eq(cardioDept));
         String w = ward("TEST Round Ward");
         String p = admit(w, bed(w));
         String url = "/api/v1/admissions/admissions/" + p + "/rounds";
@@ -360,6 +364,9 @@ class WardNursingIT {
         assertThat((String) JsonPath.read(call("POST", url, doctor(cardio), crossBody, 403), "$.code")).isEqualTo("NOT_ON_CARE_TEAM");
         call("POST", "/api/v1/admissions/admissions/" + p + "/care-team/covering", doctor(DOCTOR),
                 "{\"staffId\":\"%s\",\"until\":\"%s\",\"reason\":\"TEST: cardiology cover\"}".formatted(cardio, now.plus(12, ChronoUnit.HOURS)), 200);
+        // Local QA 5 Dec 2026: the covering doctor's department was blank on the care team.
+        String team = call("GET", "/api/v1/admissions/admissions/" + p + "/care-team", doctor(DOCTOR), null, 200);
+        assertThat(JsonPath.<List<String>>read(team, "$.data.active[?(@.role == 'COVERING')].departmentName")).containsExactly("TEST Cardiology");
         String cross = call("POST", url, doctor(cardio), crossBody, 201);
         assertThat((String) JsonPath.read(cross, "$.data.doctorName")).isEqualTo("Dr. TEST Cardio");
         assertThat((String) JsonPath.read(cross, "$.data.doctorRelation")).isEqualTo("COVERING");
@@ -383,7 +390,8 @@ class WardNursingIT {
         assertThat((String) JsonPath.read(written, "$.data.doctorName")).isEqualTo("Dr. TEST");
         assertThat((String) JsonPath.read(written, "$.data.recordedByName")).isEqualTo("TEST Nurse A");
         assertThat((Boolean) JsonPath.read(written, "$.data.recordedOnBehalf")).isTrue();
-        assertThat((Object) JsonPath.read(written, "$.data.confirmedAt")).isNull();
+        assertThat((Object) JsonPath.using(com.jayway.jsonpath.Configuration.defaultConfiguration()
+                .addOptions(com.jayway.jsonpath.Option.DEFAULT_PATH_LEAF_TO_NULL)).parse(written).read("$.data.confirmedAt")).isNull();
         assertThat(Instant.parse(JsonPath.read(written, "$.data.roundAt"))).isEqualTo(seen);
 
         // The doctor sees it in their list and is the only one who can confirm it.

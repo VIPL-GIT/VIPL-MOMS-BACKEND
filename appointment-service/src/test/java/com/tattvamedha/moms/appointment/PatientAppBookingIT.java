@@ -75,6 +75,7 @@ class PatientAppBookingIT {
     final java.util.Set<UUID> eligibleDoctors = java.util.concurrent.ConcurrentHashMap.newKeySet();
     @MockitoBean com.tattvamedha.moms.common.selfservice.PatientSelfAccess access;
     @MockitoBean com.tattvamedha.moms.common.security.HospitalDirectory hospitals;
+    @MockitoBean com.tattvamedha.moms.appointment.online.OnlineBookingClients online;
 
     @BeforeEach
     void stubs() {
@@ -103,6 +104,8 @@ class PatientAppBookingIT {
         when(access.require(org.mockito.ArgumentMatchers.argThat(id -> id != null && !id.equals(MY_PATIENT))))
                 .thenThrow(new com.tattvamedha.moms.common.exception.ResourceNotFoundException("PATIENT_NOT_FOUND", "not linked"));
         when(access.select(any())).thenReturn(List.of(link));
+        // Online booking switched on for the hospital (public discovery settings, hospital-service).
+        when(online.bookingSettings(any(), any())).thenReturn(java.util.Map.of("onlineBooking", true, "onlinePayment", false, "paymentRequired", false));
     }
 
     JwtRequestPostProcessor staff(String... authorities) {
@@ -173,6 +176,18 @@ class PatientAppBookingIT {
         mvc.perform(post("/api/v1/appointments/me/" + id + "/cancel").with(app()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Feeling better\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        // Local QA 5 Dec 2026: the patient (and the family account) must be told, and the reminders withdrawn.
+        var cancelled = jdbc.queryForList("select payload->>'type' as type, payload->'metadata'->>'patientId' as patient, "
+                + "payload->'commonVariables'->>'doctorName' as doctor, payload->'commonVariables'->>'patientName' as name, "
+                + "payload->'commonVariables'->>'reason' as reason "
+                + "from outbox_events where aggregate_id = ?::uuid and event_type = 'NOTIFICATION_APPOINTMENT_CANCELLED'", id);
+        assertThat(cancelled).hasSize(1);
+        assertThat(cancelled.get(0).get("patient")).isEqualTo(MY_PATIENT.toString());
+        // The in-app message names the patient and the doctor (a family account can tell whose appointment it was).
+        assertThat(cancelled.get(0).get("doctor")).isEqualTo("Dr. Anil Kumar");
+        assertThat(cancelled.get(0).get("name")).isNotNull();
+        // The SMS/email templates show the reason; without it notification-service refused the message.
+        assertThat(cancelled.get(0).get("reason")).isEqualTo("Feeling better");
     }
 
     @Test

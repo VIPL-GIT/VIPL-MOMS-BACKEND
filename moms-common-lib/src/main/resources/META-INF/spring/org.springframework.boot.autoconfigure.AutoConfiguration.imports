@@ -3,3 +3,6 @@ com.tattvamedha.moms.common.config.JwtSecretGuard
 com.tattvamedha.moms.common.authz.MomsAuthzAutoConfiguration
 com.tattvamedha.moms.common.config.ClockTimeStorageAutoConfiguration
 com.tattvamedha.moms.common.config.MissingPrimitivesAutoConfiguration
+com.tattvamedha.moms.common.entitlement.EntitlementAutoConfiguration
+com.tattvamedha.moms.common.security.jwt.PlatformJwtAutoConfiguration
+com.tattvamedha.moms.common.scheduling.ClusterJobLockAutoConfiguration

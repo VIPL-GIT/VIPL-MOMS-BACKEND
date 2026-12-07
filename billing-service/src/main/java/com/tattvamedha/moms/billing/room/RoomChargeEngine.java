@@ -54,6 +54,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class RoomChargeEngine {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     public static final String SOURCE = "ROOM_PERIOD";
     static final String LEGACY_SOURCE = "BED_DAY";
     static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
@@ -353,7 +357,17 @@ public class RoomChargeEngine {
     // ------------------------------------------------------------------ scheduler
 
     /** Hourly: closes the periods that ended (midnight for calendar days) for every open inpatient account. */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.billing.room-charge-cron:0 7 * * * *}", zone = "Asia/Kolkata")
+    public void closeEndedPeriodsOnSchedule() {
+        if (jobLock == null) {
+            closeEndedPeriods();
+            return;
+        }
+        jobLock.runExclusive("billing.room-charges", java.time.Duration.ofMinutes(50), java.time.Duration.ofMinutes(5), () -> closeEndedPeriods());
+    }
+
     public void closeEndedPeriods() {
         List<UUID> ids = accounts.openInpatientAccounts().stream().map(BillingAccount::getId).toList();
         int failed = 0;

@@ -45,6 +45,9 @@ public class TokenSessionServiceImpl implements TokenSessionService {
     /** Which application the account may use; absent only in narrow unit tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.tattvamedha.moms.auth.security.SignInChannelPolicy channelPolicy;
+    /** Publishes sign-outs for the gateway; absent only in narrow unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.auth.session.SessionRevocationFeed revocationFeed;
 
     public TokenSessionServiceImpl(UserSessionRepository sessions, RefreshTokenRepository refreshTokens,
             UserAccountRepository users, SecureHashService hashService, AuthorityService authorityService,
@@ -332,6 +335,9 @@ public class TokenSessionServiceImpl implements TokenSessionService {
 
     private void revokeSessionInternal(UserSession session, SessionStatus status, String reason) {
         session.revoke(status, reason);
+        if (revocationFeed != null) {
+            revocationFeed.revoked(session.getId());
+        }
         refreshTokens.findAllBySessionId(session.getId()).forEach(token -> {
             if (token.getStatus() == RefreshTokenStatus.ACTIVE || token.getStatus() == RefreshTokenStatus.ROTATED) {
                 token.setStatus(RefreshTokenStatus.REVOKED); token.setRevokedAt(Instant.now()); token.setRevokeReason(reason);

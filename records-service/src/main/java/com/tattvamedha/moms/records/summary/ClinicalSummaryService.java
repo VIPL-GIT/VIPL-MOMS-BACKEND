@@ -78,6 +78,10 @@ public class ClinicalSummaryService {
     private final ReferenceDataClient references;
     private final PatientSelfAccess selfAccess;
 
+    /** Tells the patient's Swastya accounts (own and family) that a summary is ready; optional so unit tests can omit it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.outbox.NotificationPublisher alerts;
+
     public ClinicalSummaryService(ClinicalSummaryRepository summaries, ClinicalSummaryEventRepository events, SummaryAssembler assembler,
                                   SummarySources sources, ScopeResolver scopes, JsonMapper json, FileStore store, AuditPublisher audit,
                                   ReferenceDataClient references, PatientSelfAccess selfAccess) {
@@ -292,7 +296,22 @@ public class ClinicalSummaryService {
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "CLINICAL_SUMMARY_FINALIZED",
                 "ClinicalSummary", s.getId(), s.getPatientId(), s.getSummaryType() + " v" + s.getVersionNumber());
         log.info("Clinical summary finalized id={} type={} version={}", s.getId(), s.getSummaryType(), s.getVersionNumber());
+        notifyPatient(scope, s);
         return view(scope, s);
+    }
+
+    /**
+     * In-app and push message to the Swastya accounts linked to the patient (local QA 5 Dec 2026: a parent was not told
+     * that the child's visit summary was ready). Names the kind of summary and the patient; no clinical details.
+     */
+    private void notifyPatient(Scope scope, ClinicalSummary s) {
+        if (alerts == null) return;
+        Map<String, Object> vars = new LinkedHashMap<>();
+        vars.put("summaryKind", SummaryAssembler.IPD.equals(s.getSummaryType()) ? "Discharge summary" : "Visit summary");
+        if (s.getPatientName() != null) vars.put("patientName", s.getPatientName());
+        alerts.toPatient(scope.tenantId(), scope.hospitalId(), "RECORD_SUMMARY_READY",
+                "summary-ready:" + s.getId() + ":v" + s.getVersionNumber(), s.getPatientId(),
+                "moms://records/summaries/" + s.getId(), vars, "ClinicalSummary", s.getId());
     }
 
     /** Starts a corrected version of a finalized summary. The finalized version stays as it is until the new one is signed. */

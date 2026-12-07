@@ -38,6 +38,26 @@ eureka:
     prefer-ip-address: true
 
 moms:
+  # Subscription entitlements (4 Dec 2026): what the organisation's subscription allows. See EntitlementFilter.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    default-feature: ADVANCED_ANALYTICS
+    category: GATED
+    # The role dashboard is everyday work, not analytics: it checks the subscription per widget instead
+    # (hospital and organisation analytics widgets need ADVANCED_ANALYTICS; personal worklists do not).
+    exempt: /api/v1/dashboard/**
+  # Role-based dashboard (GET /api/v1/dashboard/overview). See ROLE_BASED_DASHBOARD_IMPLEMENTATION_REPORT.md.
+  dashboard:
+    # Reporting day boundary for "today" figures (hospital-local calendar day).
+    timezone: ${MOMS_DASHBOARD_TIMEZONE:Asia/Kolkata}
+    # Every widget answers within this budget or is reported unavailable.
+    widget-budget: ${MOMS_DASHBOARD_WIDGET_BUDGET:PT6S}
+    threads: ${MOMS_DASHBOARD_THREADS:24}
+    connect-timeout-ms: 1500
+    read-timeout-ms: 4000
+    stats:
+      fresh-ttl: PT30S
+      stale-limit: PT10M
   platform:
     enabled: true
     security:

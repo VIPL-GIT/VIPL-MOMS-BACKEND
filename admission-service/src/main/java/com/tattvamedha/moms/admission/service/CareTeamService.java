@@ -214,7 +214,9 @@ public class CareTeamService {
                     "Covering must end in the future and within " + coveringMaxHours + " hours.");
         }
         var doctor = references.clinician(scope, r.staffId(), null, DOCTORS);
-        add(scope, a, doctor.staffId(), doctor.displayName(), null, null, "COVERING", "COVERAGE", null, r.reason().trim(), now, r.until());
+        UUID dept = memberDepartment(a, doctor);
+        add(scope, a, doctor.staffId(), doctor.displayName(), dept, departmentName(scope, dept), "COVERING", "COVERAGE", null, r.reason().trim(),
+                now, r.until());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "CARE_TEAM_COVERING_ADDED", "Admission",
                 a.getId(), a.getPatientId(), "until " + r.until());
         return careTeam(admissionId);
@@ -234,7 +236,8 @@ public class CareTeamService {
         }
         Instant now = Instant.now();
         var doctor = references.clinician(scope, me, null, DOCTORS);
-        add(scope, a, me, doctor.displayName(), null, null, "EMERGENCY", "EMERGENCY_ACCESS", null, reason.trim(), now,
+        UUID dept = memberDepartment(a, doctor);
+        add(scope, a, me, doctor.displayName(), dept, departmentName(scope, dept), "EMERGENCY", "EMERGENCY_ACCESS", null, reason.trim(), now,
                 now.plus(Duration.ofHours(emergencyHours)));
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACCESS, "CARE_TEAM_EMERGENCY_ACCESS", "Admission",
                 a.getId(), a.getPatientId(), "for " + emergencyHours + " h");
@@ -312,6 +315,27 @@ public class CareTeamService {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** The doctor's department for the care-team list: the admission's department when they belong to it, else their first. */
+    private static UUID memberDepartment(Admission a, com.tattvamedha.moms.common.client.ReferenceDataClient.ClinicianRef doctor) {
+        List<UUID> depts = doctor.departmentIds() == null ? List.of() : doctor.departmentIds();
+        if (a.getDepartmentId() != null && depts.contains(a.getDepartmentId())) {
+            return a.getDepartmentId();
+        }
+        return depts.isEmpty() ? null : depts.get(0);
+    }
+
+    /** Display name only; a lookup failure leaves it empty rather than blocking the care-team change. */
+    private String departmentName(Scope scope, UUID departmentId) {
+        if (departmentId == null) {
+            return null;
+        }
+        try {
+            return references.activeDepartment(scope, departmentId).name();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
 
     private boolean canManage(CurrentActor actor, Admission a) {
         return actor.has(MANAGE) || (actor.staffId() != null && actor.staffId().equals(a.getAttendingDoctorId()) && actor.has(DOCTOR));

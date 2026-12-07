@@ -21,4 +21,18 @@ public class MissingPrimitivesAutoConfiguration {
     JsonMapperBuilderCustomizer momsMissingPrimitivesAsDefaults() {
         return builder -> builder.disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES);
     }
+
+    /**
+     * Response size (6 Dec 2026): fields and map entries without a value are left out of JSON responses instead of
+     * being sent as {@code null}. Clients already treat a missing field like an empty one. Turn off with
+     * {@code moms.api.omit-null-fields=false}.
+     */
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(prefix = "moms.api", name = "omit-null-fields",
+            havingValue = "true", matchIfMissing = true)
+    JsonMapperBuilderCustomizer momsOmitNullFields() {
+        return builder -> builder.changeDefaultPropertyInclusion(inclusion -> inclusion
+                .withValueInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                .withContentInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL));
+    }
 }

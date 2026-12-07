@@ -23,7 +23,7 @@ public class NotificationInboxServiceImpl implements NotificationInboxService {
         return com.tattvamedha.moms.common.api.PageResponse.of(deliveries.inbox(userId,NotificationChannel.IN_APP,view,com.tattvamedha.moms.common.api.PageRequests.newestFirst(page,size)),this::map);
     }
     @Override @Transactional public InboxNotificationResponse get(UUID userId,UUID id){NotificationDelivery d=owned(userId,id);if(d.getReadAt()==null)d.setReadAt(Instant.now());return map(d);}
-    @Override @Transactional(readOnly=true) public InboxCountResponse unreadCount(UUID userId){return new InboxCountResponse(deliveries.countByRecipientUserIdAndChannelAndReadAtIsNullAndArchivedAtIsNull(userId,NotificationChannel.IN_APP));}
+    @Override @Transactional(readOnly=true) public InboxCountResponse unreadCount(UUID userId){return new InboxCountResponse(deliveries.countUnreadDelivered(userId,NotificationChannel.IN_APP));}
     @Override @Transactional public InboxOperationResponse markRead(UUID userId,UUID id){NotificationDelivery d=owned(userId,id);if(d.getReadAt()==null)d.setReadAt(Instant.now());return op("MARK_READ",1,"Notification marked as read");}
     @Override @Transactional public InboxOperationResponse markAllRead(UUID userId){int n=deliveries.markAllRead(userId,NotificationChannel.IN_APP,Instant.now());log.info("Inbox marked all read userId={} count={}",userId,n);return op("MARK_ALL_READ",n,"All notifications marked as read");}
     @Override @Transactional public InboxOperationResponse archive(UUID userId,UUID id){NotificationDelivery d=owned(userId,id);d.setArchivedAt(Instant.now());return op("ARCHIVE",1,"Notification archived");}

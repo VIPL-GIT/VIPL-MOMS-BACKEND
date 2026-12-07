@@ -36,6 +36,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class AbhaVerificationService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(AbhaVerificationService.class);
     static final int MAX_ATTEMPTS = 3;
     static final long VERIFIED_MINUTES = 30;
@@ -288,7 +292,17 @@ public class AbhaVerificationService {
     }
 
     /** Erases shared demographics of verifications that were not used in time. */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(fixedDelayString = "${moms.abdm.expiry-sweep-ms:300000}", initialDelay = 60000)
+    public void expireStaleOnSchedule() {
+        if (jobLock == null) {
+            expireStale();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("abdm.verification-expiry", java.time.Duration.ofMinutes(10), java.time.Duration.ofMinutes(1), () -> expireStale());
+    }
+
     @Transactional
     public void expireStale() {
         int n = jdbc.update("""

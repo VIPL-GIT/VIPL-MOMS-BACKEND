@@ -1,6 +1,8 @@
 package com.tattvamedha.moms.auth.repository;
 
 import com.tattvamedha.moms.auth.entity.UserAccount;
+import com.tattvamedha.moms.auth.entity.enums.AccountKind;
+import com.tattvamedha.moms.auth.entity.enums.UserType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -10,11 +12,36 @@ import org.springframework.data.jpa.repository.JpaRepository;
 /** Persistence operations for UserAccount. */
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
     Optional<UserAccount> findByNormalizedUsername(String normalizedUsername);
-    Optional<UserAccount> findByNormalizedEmail(String normalizedEmail);
-    Optional<UserAccount> findByNormalizedMobile(String normalizedMobile);
     boolean existsByNormalizedUsername(String normalizedUsername);
-    boolean existsByNormalizedEmail(String normalizedEmail);
-    boolean existsByNormalizedMobile(String normalizedMobile);
+
+    // A mobile number or email is unique within each kind of account (patient, or staff/administrator), not across
+    // both: one person may have a Swastya patient account and a staff account with the same contacts (V48).
+    Optional<UserAccount> findByNormalizedEmailAndUserType(String normalizedEmail, UserType userType);
+    Optional<UserAccount> findByNormalizedEmailAndUserTypeNot(String normalizedEmail, UserType userType);
+    Optional<UserAccount> findByNormalizedMobileAndUserType(String normalizedMobile, UserType userType);
+    Optional<UserAccount> findByNormalizedMobileAndUserTypeNot(String normalizedMobile, UserType userType);
+
+    default Optional<UserAccount> findByEmail(AccountKind kind, String normalizedEmail) {
+        if (normalizedEmail == null) return Optional.empty();
+        return kind == AccountKind.PATIENT
+                ? findByNormalizedEmailAndUserType(normalizedEmail, UserType.HEALTHCARE_USER_CONSUMER)
+                : findByNormalizedEmailAndUserTypeNot(normalizedEmail, UserType.HEALTHCARE_USER_CONSUMER);
+    }
+
+    default Optional<UserAccount> findByMobile(AccountKind kind, String normalizedMobile) {
+        if (normalizedMobile == null) return Optional.empty();
+        return kind == AccountKind.PATIENT
+                ? findByNormalizedMobileAndUserType(normalizedMobile, UserType.HEALTHCARE_USER_CONSUMER)
+                : findByNormalizedMobileAndUserTypeNot(normalizedMobile, UserType.HEALTHCARE_USER_CONSUMER);
+    }
+
+    default boolean emailTaken(AccountKind kind, String normalizedEmail) {
+        return findByEmail(kind, normalizedEmail).isPresent();
+    }
+
+    default boolean mobileTaken(AccountKind kind, String normalizedMobile) {
+        return findByMobile(kind, normalizedMobile).isPresent();
+    }
     Optional<UserAccount> findByPrimeSuperAdminTrue();
     Optional<UserAccount> findByStaffId(UUID staffId);
     Optional<UserAccount> findByPersonId(UUID personId);

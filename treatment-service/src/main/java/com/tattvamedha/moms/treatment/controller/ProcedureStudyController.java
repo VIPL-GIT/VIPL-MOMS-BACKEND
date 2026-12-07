@@ -73,7 +73,7 @@ public class ProcedureStudyController {
     @PostMapping("/procedures/{id}/report")
     @PreAuthorize("hasAuthority('procedure.report')")
     public ApiResponse<ProcedureStudyView> report(@PathVariable UUID id, @Valid @RequestBody ReportRequest request) {
-        return ApiResponse.ok("PROCEDURE_REPORTED", "Report saved. It now awaits verification by another clinician.", service.report(id, request));
+        return ApiResponse.ok("PROCEDURE_REPORTED", "Report saved. It now awaits verification.", service.report(id, request));
     }
 
     @PostMapping("/procedures/{id}/verify")

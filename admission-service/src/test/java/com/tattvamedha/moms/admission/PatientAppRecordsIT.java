@@ -100,7 +100,9 @@ class PatientAppRecordsIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[?(@.status == 'DISCHARGED')].dischargeSummary").value("Recovered well"))
                 .andExpect(jsonPath("$.data.content[?(@.status == 'DISCHARGED')].finalDiagnosis").value("Appendicitis"))
-                .andExpect(jsonPath("$.data.content[?(@.status == 'DISCHARGE_INITIATED')].dischargeSummary").value(org.hamcrest.Matchers.contains((Object) null)));
+                .andExpect(jsonPath("$.data.content[?(@.status == 'DISCHARGE_INITIATED')]").isNotEmpty())
+                // empty fields are left out of responses (6 Dec 2026): no summary means no dischargeSummary field
+                .andExpect(jsonPath("$.data.content[?(@.status == 'DISCHARGE_INITIATED')].dischargeSummary").isEmpty());
     }
 
     @Test

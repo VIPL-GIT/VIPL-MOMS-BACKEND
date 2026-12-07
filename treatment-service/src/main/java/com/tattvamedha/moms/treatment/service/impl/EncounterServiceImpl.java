@@ -670,6 +670,7 @@ public class EncounterServiceImpl implements EncounterService {
         ClinicalOrder placed = placeOne(scope, e, r.orderType(), service, r.priority(), r.clinicalNotes(), true, null);
         placed.setProblemId(problemId);
         placed.setDuplicateReason(duplicateReason);
+        placed.setRoundSessionId(r.roundSessionId());
         return orderMapper.toResponse(placed);
     }
 
@@ -720,8 +721,11 @@ public class EncounterServiceImpl implements EncounterService {
             payload.put("serviceName", o.getServiceName());
             payload.put("priority", o.getPriority().name());
             payload.put("clinicalNotes", o.getClinicalNotes());
-            payload.put("orderingDoctorId", e.getDoctorId());
-            payload.put("orderingDoctorName", e.getDoctorName());
+            // The clinician who actually placed the order (each treating doctor orders under their own name).
+            payload.put("orderingDoctorId", scope.actor().staffId() != null ? scope.actor().staffId() : e.getDoctorId());
+            payload.put("orderingDoctorName", o.getOrderedByName() != null ? o.getOrderedByName() : e.getDoctorName());
+            payload.put("admissionId", e.getAdmissionId());
+            payload.put("orderingDepartmentName", e.getDepartmentName());
             payload.put("orderedAt", o.getOrderedAt());
             outbox.enqueue(new OutboxMessage("CLINICAL_ORDER_PLACED", "ClinicalOrder", o.getId(), destination,
                     base + "/internal/orders", scope.tenantId(), scope.hospitalId(), "order:" + o.getId(), payload));
@@ -735,7 +739,7 @@ public class EncounterServiceImpl implements EncounterService {
                 e.getPatientId(), e.getPatientName(), e.getPatientUhid(), e.getId(), e.getAdmissionId(), "treatment-service",
                 "CLINICAL_ORDER", o.getId(), service.serviceId(), service.serviceCode(), service.serviceName(),
                 orderType.name(), BigDecimal.ONE, service.unitPrice(), service.taxPercent(), service.hsnSacCode(),
-                service.discountAllowed(), e.getDepartmentId(), e.getDoctorId(), Instant.now()));
+                service.discountAllowed(), e.getDepartmentId(), scope.actor().staffId() != null ? scope.actor().staffId() : e.getDoctorId(), Instant.now()));
         }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "CLINICAL_ORDER_PLACED",
                 "ClinicalOrder", o.getId(), e.getPatientId(), o.getOrderType() + " " + o.getServiceCode());
@@ -788,7 +792,9 @@ public class EncounterServiceImpl implements EncounterService {
                 notOrderable.add(service.serviceName()); // consultations, beds etc. are not diagnostic orders
                 continue;
             }
-            placed.add(placeOne(scope, e, type, service, r.priority(), notes, false, group));
+            ClinicalOrder component = placeOne(scope, e, type, service, r.priority(), notes, false, group);
+            component.setRoundSessionId(r.roundSessionId());
+            placed.add(component);
         }
         if (placed.isEmpty()) {
             throw new BusinessRuleException("PACKAGE_HAS_NO_DIAGNOSTICS",
@@ -870,6 +876,14 @@ public class EncounterServiceImpl implements EncounterService {
         ClinicalOrder o = orders.findByIdAndTenantIdAndHospitalId(event.clinicalOrderId(), scope.tenantId(), scope.hospitalId())
                 .orElseThrow(() -> new ResourceNotFoundException("Clinical order"));
         OrderStatus next = OrderStatus.valueOf(event.status());
+        // The department's own step, newest first (outbox deliveries may arrive late; an older step never replaces a newer one).
+        if (event.departmentStatus() != null && !event.departmentStatus().isBlank()) {
+            Instant at = event.at() != null ? event.at() : Instant.now();
+            if (o.getDepartmentStatusAt() == null || !at.isBefore(o.getDepartmentStatusAt())) {
+                o.setDepartmentStatus(event.departmentStatus().trim());
+                o.setDepartmentStatusAt(at);
+            }
+        }
         if (o.getStatus() == OrderStatus.CANCELLED || o.getStatus() == OrderStatus.COMPLETED) {
             log.warn("Ignoring status {} for order {} already {}", next, o.getId(), o.getStatus());
             return;
@@ -960,6 +974,7 @@ public class EncounterServiceImpl implements EncounterService {
         p.setNotes(r.notes());
         p.setAllergyOverrideReason(override ? r.allergyOverrideReason() : null);
         p.setProblemId(problemId);
+        p.setRoundSessionId(r.roundSessionId());
         prescriptions.save(p);
         if (alerts != null) {
             alerts.toPatient(scope.tenantId(), scope.hospitalId(), "PRESCRIPTION_READY", "prescription-ready:" + p.getId(),

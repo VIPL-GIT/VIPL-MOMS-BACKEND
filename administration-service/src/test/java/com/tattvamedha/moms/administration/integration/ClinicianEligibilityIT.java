@@ -128,7 +128,7 @@ class ClinicianEligibilityIT {
         assertThat(n.get("specialty").asString()).isEqualTo("TEST Cardiology");
         JsonNode none = json.readTree(call("GET", "/api/v1/administration/internal/clinicians/" + withoutProfile + "/signature-block?tenantId=" + tenant,
                 null, serviceToken()).body());
-        assertThat(none.get("registrationNumber").isNull()).isTrue();
+        assertThat(none.path("registrationNumber").isNull() || none.path("registrationNumber").isMissingNode()).isTrue();
         assertThat(call("GET", "/api/v1/administration/internal/clinicians/" + withProfile + "/signature-block?tenantId=" + UUID.randomUUID(),
                 null, serviceToken()).statusCode()).isEqualTo(404);
         assertThat(call("GET", "/api/v1/administration/internal/clinicians/" + withProfile + "/signature-block?tenantId=" + tenant,
@@ -175,7 +175,7 @@ class ClinicianEligibilityIT {
     }
 
     private String sign(JWTClaimsSet.Builder claims) throws Exception {
-        claims.issuer(issuer).issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(600)));
+        claims.issuer(issuer).audience(java.util.List.of("moms-platform")).issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(600)));
         SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS256).type(JOSEObjectType.JWT).build(), claims.build());
         jwt.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
         return jwt.serialize();

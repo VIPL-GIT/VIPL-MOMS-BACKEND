@@ -40,6 +40,15 @@ moms:
     jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
     jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}
     jwt-audience: ${MOMS_TENANT_SERVICE_AUDIENCE:tenant-service}
+  # Subscription entitlements (4 Dec 2026). Organisation settings and directory are administrative; licensing
+  # endpoints are always open so an expired organisation can still ask for a renewal.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    category: ADMIN
+    exempt: /api/v1/tenants/directory/**
+  licensing:
+    notifications:
+      enabled: ${MOMS_LICENSING_NOTIFICATIONS:true}
   tenant:
     default-timezone: ${MOMS_DEFAULT_TENANT_TIMEZONE:UTC}
     default-currency: ${MOMS_DEFAULT_TENANT_CURRENCY:INR}

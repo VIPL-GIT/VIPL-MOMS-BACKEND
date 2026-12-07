@@ -34,6 +34,7 @@ import com.tattvamedha.moms.billing.repository.InvoiceRepository;
 import com.tattvamedha.moms.billing.repository.PaymentRepository;
 import com.tattvamedha.moms.common.api.PageRequests;
 import com.tattvamedha.moms.common.api.PageResponse;
+import com.tattvamedha.moms.billing.approval.BillingApprovalChecks;
 import com.tattvamedha.moms.common.audit.AuditPublisher;
 import com.tattvamedha.moms.common.audit.AuditPublisher.AuditCategory;
 import com.tattvamedha.moms.common.exception.BusinessRuleException;
@@ -108,12 +109,15 @@ public class InvoiceService {
     private final AuditPublisher audit;
     private final LedgerWriter ledger;
     private final BigDecimal discountApprovalThresholdPercent;
+    private final BillingApprovalChecks approvalChecks;
 
     public InvoiceService(InvoiceRepository invoices, InvoiceLineRepository lines, ChargeRepository charges,
                           PaymentRepository payments, DepositRepository deposits, InvoiceMapper invoiceMapper,
                           InvoiceLineMapper lineMapper, PaymentMapper paymentMapper, ScopeResolver scopes,
                           DocumentNumberService numbers, AuditPublisher audit, LedgerWriter ledger,
-                          @Value("${moms.billing.discount-approval-threshold-percent:10}") BigDecimal threshold) {
+                          @Value("${moms.billing.discount-approval-threshold-percent:10}") BigDecimal threshold,
+                          BillingApprovalChecks approvalChecks) {
+        this.approvalChecks = approvalChecks;
         this.invoices = invoices;
         this.lines = lines;
         this.charges = charges;
@@ -326,7 +330,9 @@ public class InvoiceService {
         if (!"PENDING".equals(inv.getDiscountStatus()) || inv.getStatus() != InvoiceStatus.DRAFT) {
             throw new InvalidStateTransitionException("DISCOUNT_NOT_PENDING", "There is no discount waiting for approval on this invoice.");
         }
-        if (Objects.equals(inv.getDiscountRequestedBy(), scope.actor().userId())) {
+        // Second person by default; the hospital may allow the person who asked to approve it (Settings > Second-person checks).
+        boolean samePerson = Objects.equals(inv.getDiscountRequestedBy(), scope.actor().userId());
+        if (samePerson && approvalChecks.secondPersonRequired(BillingApprovalChecks.DISCOUNT, scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_APPROVAL_NOT_ALLOWED", "A discount must be approved by someone other than the person who asked for it.");
         }
         BillingPolicy p = policies.effective(scope.tenantId(), scope.hospitalId());
@@ -341,6 +347,10 @@ public class InvoiceService {
         }
         grantDiscount(scope, inv, inv.getDiscountRequestedAmount(), percent, inv.getDiscountRequestedReason(),
                 policyAdmin ? "billing.policy.manage" : "billing.discount.approve");
+        if (samePerson) {
+            audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "INVOICE_DISCOUNT_SELF_APPROVED", "Invoice",
+                    inv.getId(), inv.getPatientId(), "Requested and approved by the same person (hospital allows one-person approval).");
+        }
         return detail(inv);
     }
 

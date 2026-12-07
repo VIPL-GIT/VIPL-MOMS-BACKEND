@@ -156,13 +156,13 @@ public class PrimeSuperAdminProvisioningService {
             throw new SecurityConfigurationException(
                     "PRIME_SUPER_ADMIN_USERNAME is already used by a non-prime account");
         }
-        if (users.existsByNormalizedEmail(identity.email())) {
+        if (users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, identity.email())) {
             throw new SecurityConfigurationException(
-                    "PRIME_SUPER_ADMIN_EMAIL is already used by another account");
+                    "PRIME_SUPER_ADMIN_EMAIL is already used by another staff or administrator account");
         }
-        if (users.existsByNormalizedMobile(identity.mobile())) {
+        if (users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, identity.mobile())) {
             throw new SecurityConfigurationException(
-                    "PRIME_SUPER_ADMIN_MOBILE is already used by another account");
+                    "PRIME_SUPER_ADMIN_MOBILE is already used by another staff or administrator account");
         }
     }
 

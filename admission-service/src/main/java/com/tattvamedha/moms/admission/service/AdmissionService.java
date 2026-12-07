@@ -72,6 +72,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class AdmissionService {
+
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
     /** Queues push / in-app alerts through the outbox (optional so unit tests can construct this class without it). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.tattvamedha.moms.common.outbox.NotificationPublisher alerts;
@@ -181,6 +185,7 @@ public class AdmissionService {
             alerts.toStaff(scope.tenantId(), scope.hospitalId(), "STAFF_TASK_ASSIGNED", "admission-new:" + a.getId(), null,
                     "admission.nursing.manage", "momsstaff://ward", "Admission", a.getId());
         }
+        tellPatient(scope, a, "Admitted to hospital", "admitted");
         return detail(a);
     }
 
@@ -408,6 +413,7 @@ public class AdmissionService {
         }
         DoctorRound d = new DoctorRound();
         d.setStartedAt(r.startedAt());
+        d.setRoundSessionId(r.roundSessionId());
         d.setTenantId(scope.tenantId());
         d.setHospitalId(scope.hospitalId());
         d.setAdmission(a);
@@ -662,7 +668,21 @@ public class AdmissionService {
                 a.getId(), a.getPatientId(), a.getDischargeType().name() + (balance.cleared() ? "" : " (billing override)"));
         log.info("Patient discharged admissionId={} type={}", a.getId(), a.getDischargeType());
         closeNursingQueue(scope, a.getId());
+        tellPatient(scope, a, "Discharged from hospital", "discharged");
         return detail(a);
+    }
+
+    /**
+     * In-app and push message to the Swastya accounts linked to the patient, so the patient and the family looking after
+     * them know about the stay (local QA 5 Dec 2026). Names the patient; never the ward, diagnosis or any clinical detail.
+     */
+    private void tellPatient(Scope scope, Admission a, String update, String key) {
+        if (alerts == null) return;
+        java.util.Map<String, Object> vars = new java.util.LinkedHashMap<>();
+        vars.put("update", update);
+        if (a.getPatientName() != null) vars.put("patientName", a.getPatientName());
+        alerts.toPatient(scope.tenantId(), scope.hospitalId(), "ADMISSION_UPDATE", "admission-" + key + ":" + a.getId(),
+                a.getPatientId(), "moms://records/admissions/" + a.getId(), vars, "Admission", a.getId());
     }
 
     @Transactional
@@ -729,7 +749,17 @@ public class AdmissionService {
     // ------------------------------------------------------------------ bed-day charges
 
     /** Midnight census: one bed-day charge per active admission per day (idempotent per admission+date). */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.admission.bed-charge-cron:0 10 0 * * *}", zone = "Asia/Kolkata")
+    public void midnightCensusOnSchedule() {
+        if (jobLock == null) {
+            midnightCensus();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("admission.midnight-census", java.time.Duration.ofHours(2), java.time.Duration.ofMinutes(10), () -> midnightCensus());
+    }
+
     @Transactional
     public void midnightCensus() {
         if (!legacyBedCharges) {

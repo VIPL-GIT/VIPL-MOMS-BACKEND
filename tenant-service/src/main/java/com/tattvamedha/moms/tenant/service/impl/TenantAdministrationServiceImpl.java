@@ -60,7 +60,7 @@ public class TenantAdministrationServiceImpl implements TenantAdministrationServ
   access(id,a);return brandings.findByTenantId(id).map(mapper::branding)
    .orElseThrow(()->new ResourceNotFoundException("Tenant branding not configured"));}
  @Override @Transactional public TenantSubscriptionResponse addSubscription(UUID id,TenantSubscriptionRequest r,CurrentActor a){
-  guard.requirePrime(a);Tenant t=access(id,a);
+  guard.requirePrime(a);if(true)throw new com.tattvamedha.moms.common.exception.MomsException(org.springframework.http.HttpStatus.GONE,"USE_LICENSING","Subscriptions are now managed in Licensing (plans, licences, renewals). Use Licensing → Subscriptions.");Tenant t=access(id,a);
   if(r.endsOn()!=null&&!r.endsOn().isAfter(r.startsOn()))throw new InvalidRequestException("endsOn must be after startsOn");
   TenantSubscription e=new TenantSubscription();e.setTenant(t);e.setPlanCode(r.planCode().trim().toUpperCase(Locale.ROOT));
   e.setPlanName(r.planName());e.setStatus(r.status());e.setStartsOn(r.startsOn());e.setEndsOn(r.endsOn());
@@ -99,7 +99,7 @@ public class TenantAdministrationServiceImpl implements TenantAdministrationServ
    .orElseThrow(()->new ResourceNotFoundException("Configuration key not found"));configurations.delete(e);
   audit.record(id,a.userId(),"CONFIGURATION_DELETED","TenantConfiguration",e.getId(),e.getConfigKey());}
  @Override @Transactional public TenantSubscriptionResponse updateSubscription(UUID id,UUID itemId,TenantSubscriptionRequest r,CurrentActor a){
-  guard.requirePrime(a);access(id,a);
+  guard.requirePrime(a);if(true)throw new com.tattvamedha.moms.common.exception.MomsException(org.springframework.http.HttpStatus.GONE,"USE_LICENSING","Subscriptions are now managed in Licensing (plans, licences, renewals). Use Licensing → Subscriptions.");access(id,a);
   if(r.endsOn()!=null&&!r.endsOn().isAfter(r.startsOn()))throw new InvalidRequestException("endsOn must be after startsOn");
   TenantSubscription e=subscriptions.findById(itemId).filter(x->x.getTenant().getId().equals(id))
    .orElseThrow(()->new ResourceNotFoundException("Tenant subscription not found"));

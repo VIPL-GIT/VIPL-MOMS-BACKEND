@@ -14,6 +14,7 @@ import com.tattvamedha.moms.notification.repository.DeliveryAttemptRepository;
 import com.tattvamedha.moms.notification.repository.NotificationDeliveryRepository;
 import com.tattvamedha.moms.notification.service.AuditService;
 import com.tattvamedha.moms.notification.service.DeliveryDispatcher;
+import com.tattvamedha.moms.notification.util.LocalCodeLog;
 import com.tattvamedha.moms.notification.util.SensitivePayloadPolicy;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +42,7 @@ public class DeliveryDispatcherImpl implements DeliveryDispatcher {
     private final NotificationAggregateService aggregateService;
     private final AuditService auditService;
     private final SensitivePayloadPolicy sensitivePayloadPolicy;
+    private final LocalCodeLog localCodeLog;
 
     public DeliveryDispatcherImpl(NotificationDeliveryRepository deliveries,
                                   DeliveryAttemptRepository attempts,
@@ -48,7 +50,8 @@ public class DeliveryDispatcherImpl implements DeliveryDispatcher {
                                   NotificationProperties properties,
                                   NotificationAggregateService aggregateService,
                                   AuditService auditService,
-                                  SensitivePayloadPolicy sensitivePayloadPolicy) {
+                                  SensitivePayloadPolicy sensitivePayloadPolicy,
+                                  LocalCodeLog localCodeLog) {
         this.deliveries = deliveries;
         this.attempts = attempts;
         this.providerRegistry = providerRegistry;
@@ -56,6 +59,7 @@ public class DeliveryDispatcherImpl implements DeliveryDispatcher {
         this.aggregateService = aggregateService;
         this.auditService = auditService;
         this.sensitivePayloadPolicy = sensitivePayloadPolicy;
+        this.localCodeLog = localCodeLog;
     }
 
     @Override
@@ -93,6 +97,8 @@ public class DeliveryDispatcherImpl implements DeliveryDispatcher {
         attempt.setStartedAt(now);
         attempt = attempts.save(attempt);
 
+        // Local development only (moms.notification.dev-log-codes): the code is logged even if the provider then fails.
+        localCodeLog.record(delivery);
         try {
             var request = new ProviderSendRequest(delivery.getId(), delivery.getChannel(),
                     delivery.getNormalizedDestination(), delivery.getSubject(), delivery.getBody(),
@@ -156,6 +162,7 @@ public class DeliveryDispatcherImpl implements DeliveryDispatcher {
                     Map.of("attempt", delivery.getAttemptCount(), "nextAttemptAt", delivery.getNextAttemptAt().toString(), "code", code));
         } else {
             delivery.setStatus(DeliveryStatus.FAILED);
+            sensitivePayloadPolicy.redactAfterProviderSubmission(delivery);
             delivery.setFailedAt(completed);
             delivery.setNextAttemptAt(null);
             auditService.record(delivery.getNotification().getId(), delivery.getId(), AuditAction.FAILED,

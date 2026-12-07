@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -42,7 +42,7 @@ public class InternalServiceTokenService {
                         "notification.send",
                         "notification.preference.bypass"))
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).type("JWT").build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
@@ -60,7 +60,7 @@ public class InternalServiceTokenService {
                 .claim("sourceService", "auth-service")
                 .claim("authorities", List.of("internal.service"))
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).type("JWT").build();
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).type("JWT").build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }

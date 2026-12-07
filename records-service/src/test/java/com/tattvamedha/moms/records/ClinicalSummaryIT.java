@@ -314,6 +314,12 @@ class ClinicalSummaryIT {
         assertThat(sha(stored)).isEqualTo(jdbc.queryForObject("select pdf_sha256 from clinical_summaries where id = ?", String.class, UUID.fromString(id)));
         String finalText = pdfText(stored);
         assertThat(finalText).contains("TEST: rest and fluids", "Registration TEST-REG-123", "Final").doesNotContain("DRAFT");
+        // The patient's Swastya accounts (own and family) are told the summary is ready (local QA 5 Dec 2026).
+        var notice = jdbc.queryForMap("select payload->>'type' as type, payload->'metadata'->>'patientId' as patient, "
+                + "payload->'commonVariables'->>'summaryKind' as kind from outbox_events where aggregate_id = ? "
+                + "and event_type = 'NOTIFICATION_RECORD_SUMMARY_READY'", UUID.fromString(id));
+        assertThat(notice.get("patient")).isEqualTo(String.valueOf(patient));
+        assertThat(notice.get("kind")).isEqualTo("Visit summary");
         // A final version cannot be edited, and a second "prepare" points to Amend.
         call("PUT", base + "/" + id + "/input", doctor(), "{\"rowVersion\":%d,\"input\":{}}".formatted(rv2), 409);
         assertThat((String) JsonPath.read(call("POST", base, doctor(), "{\"summaryType\":\"OPD_VISIT_SUMMARY\",\"sourceId\":\"%s\"}".formatted(encounter), 409), "$.code"))

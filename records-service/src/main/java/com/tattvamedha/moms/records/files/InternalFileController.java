@@ -87,4 +87,18 @@ public class InternalFileController {
             return null;
         }
     }
+
+    /** Public discovery: a published logo / department picture / doctor photo (service tokens only). */
+    @org.springframework.web.bind.annotation.GetMapping("/{id}/public-image")
+    @PreAuthorize("hasAuthority('internal.service')")
+    public org.springframework.http.ResponseEntity<byte[]> publicImage(@PathVariable UUID id,
+                                                                       @org.springframework.web.bind.annotation.RequestParam String category,
+                                                                       @org.springframework.web.bind.annotation.RequestParam UUID ownerId,
+                                                                       @org.springframework.web.bind.annotation.RequestParam(defaultValue = "true") boolean thumbnail)
+            throws java.io.IOException {
+        FileService.Content c = files.publicImage(id, category, ownerId, thumbnail);
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(c.contentType()))
+                .body(java.nio.file.Files.readAllBytes(c.path()));
+    }
 }

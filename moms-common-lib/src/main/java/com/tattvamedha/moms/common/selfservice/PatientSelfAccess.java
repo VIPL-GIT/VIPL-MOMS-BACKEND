@@ -34,7 +34,7 @@ public class PatientSelfAccess {
 
     private final InternalServiceClient client;
     private final Clock clock;
-    private final Map<UUID, Cached> cache = new ConcurrentHashMap<>();
+    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
     public PatientSelfAccess(InternalServiceClient client) {
         this(client, Clock.systemUTC());
@@ -55,21 +55,36 @@ public class PatientSelfAccess {
         }
     }
 
+    /**
+     * WEB for the patient web portal ("Swastya Web"), APP for the Swastya app. An organisation whose subscription does not
+     * include that channel does not show its records there (healthcare-consumer-service filters).
+     */
+    public static String channel() {
+        if (org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
+                instanceof org.springframework.web.context.request.ServletRequestAttributes a) {
+            String h = a.getRequest().getHeader("X-Client-Application");
+            if (h != null && h.trim().equalsIgnoreCase("swastya web")) return "WEB";
+        }
+        return "APP";
+    }
+
     public List<Link> links() {
         UUID user = currentUser();
-        Cached c = cache.get(user);
+        String channel = channel();
+        String key = user + ":" + channel;
+        Cached c = cache.get(key);
         if (c != null && c.at().plus(TTL).isAfter(clock.instant())) {
             return c.links();
         }
         Map<String, List<Map<String, String>>> body = client.getOptional("healthcare-consumer-service",
-                "/internal/app-accounts/" + user + "/patients", null, null,
+                "/internal/app-accounts/" + user + "/patients?channel=" + channel, null, null,
                 new ParameterizedTypeReference<Map<String, List<Map<String, String>>>>() { }).orElse(Map.of());
         List<Link> links = body.getOrDefault("patients", List.of()).stream()
                 .map(m -> new Link(UUID.fromString(m.get("patientId")), UUID.fromString(m.get("tenantId")))).toList();
         if (cache.size() > 10_000) {
             cache.clear(); // bounded memory; entries are cheap to rebuild
         }
-        cache.put(user, new Cached(links, clock.instant()));
+        cache.put(key, new Cached(links, clock.instant()));
         return links;
     }
 

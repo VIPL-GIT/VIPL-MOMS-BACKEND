@@ -32,6 +32,7 @@ import com.tattvamedha.moms.billing.repository.InsuranceClaimRepository;
 import com.tattvamedha.moms.billing.repository.LedgerEntryRepository;
 import com.tattvamedha.moms.billing.repository.PaymentRepository;
 import com.tattvamedha.moms.billing.repository.RefundRepository;
+import com.tattvamedha.moms.billing.approval.BillingApprovalChecks;
 import com.tattvamedha.moms.common.api.PageRequests;
 import com.tattvamedha.moms.common.api.PageResponse;
 import com.tattvamedha.moms.common.audit.AuditPublisher;
@@ -81,6 +82,7 @@ public class PaymentService {
     private final NotificationPublisher notifications;
     private final AccountService accounts;
     private final AccountEvents events;
+    private final BillingApprovalChecks approvalChecks;
 
     static final java.util.Set<PaymentMode> NEEDS_RECONCILIATION = java.util.EnumSet.of(PaymentMode.CARD, PaymentMode.UPI,
             PaymentMode.NET_BANKING, PaymentMode.CHEQUE);
@@ -263,7 +265,8 @@ public class PaymentService {
         if (f.getStatus() != RefundStatus.REQUESTED) {
             throw new InvalidStateTransitionException("Only a requested refund can be approved.");
         }
-        if (Objects.equals(f.getRequestedBy(), scope.actor().userId())) {
+        boolean samePerson = Objects.equals(f.getRequestedBy(), scope.actor().userId());
+        if (samePerson && approvalChecks.secondPersonRequired(BillingApprovalChecks.REFUND, scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_APPROVAL_NOT_ALLOWED", "A refund must be approved by someone other than the requester.");
         }
         f.setStatus(RefundStatus.APPROVED);
@@ -271,7 +274,7 @@ public class PaymentService {
         f.setApprovedAt(Instant.now());
         events.record(scope.tenantId(), scope.hospitalId(), f.getAccountId(), "REFUND_APPROVED", f.getRefundNumber(), f.getAmount(), "Refund", f.getId());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "REFUND_APPROVED", "Refund",
-                f.getId(), patientOf(f), null);
+                f.getId(), patientOf(f), samePerson ? "Requested and approved by the same person (hospital allows one-person approval)." : null);
         return refundMapper.toResponse(f);
     }
 

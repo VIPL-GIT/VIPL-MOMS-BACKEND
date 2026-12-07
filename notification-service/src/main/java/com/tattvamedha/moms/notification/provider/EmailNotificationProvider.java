@@ -60,8 +60,8 @@ public class EmailNotificationProvider implements NotificationProvider {
             return new ProviderSendResult(providerName(), messageId, "ACCEPTED");
         } catch (Exception ex) {
             String reason = rootCauseMessage(ex);
-            log.warn("SMTP send failed deliveryId={} host={} from={} reason={}",
-                    request.deliveryId(), smtpHost(mailSender), config.getFrom(), reason, ex);
+            log.warn("SMTP send failed deliveryId={} host={} from={} reason={}{}",
+                    request.deliveryId(), smtpHost(mailSender), config.getFrom(), reason, hint(reason), ex);
             throw new ProviderUnavailableException("EMAIL_SEND_FAILED", "Email provider rejected the notification: " + reason, ex);
         }
     }
@@ -78,6 +78,22 @@ public class EmailNotificationProvider implements NotificationProvider {
         }
         String text = chain.toString();
         return text.length() > 900 ? text.substring(0, 900) : text;
+    }
+
+    /** What to do about the commonest local failures; empty when there is nothing specific to say. */
+    static String hint(String reason) {
+        if (reason == null) return "";
+        if (reason.contains("PKIX path building failed") || reason.contains("unable to find valid certification path")) {
+            return " | HINT: Java does not trust the certificate this machine receives from the mail server. Antivirus or a"
+                    + " network filter that scans secure mail usually causes this. On Windows keep"
+                    + " moms.notification.providers.email.trust-store at auto or windows (MAIL_TRUST_STORE) so the Windows"
+                    + " certificate store is trusted too, or import that product's root certificate into the JDK cacerts.";
+        }
+        if (reason.contains("AuthenticationFailedException") || reason.contains("535")) {
+            return " | HINT: the mail server refused the user name or password. For Gmail use a 16-character App Password"
+                    + " (2-step verification on), set as MAIL_PASSWORD.";
+        }
+        return "";
     }
 
     private static String smtpHost(JavaMailSender sender) {

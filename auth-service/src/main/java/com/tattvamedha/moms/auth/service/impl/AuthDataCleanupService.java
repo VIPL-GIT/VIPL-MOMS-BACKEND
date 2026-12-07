@@ -16,6 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 /** Scheduled retention cleanup for expired authentication records and old audit attempts. */
 @Service
 public class AuthDataCleanupService {
+
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
     private static final Logger log = LoggerFactory.getLogger(AuthDataCleanupService.class);
     private final NamedParameterJdbcTemplate jdbc;
     private final AuthSecurityProperties properties;
@@ -27,7 +31,17 @@ public class AuthDataCleanupService {
         this.properties = properties;
     }
 
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(fixedDelayString = "${moms.security.cleanup-fixed-delay-millis:21600000}")
+    public void cleanupOnSchedule() {
+        if (jobLock == null) {
+            cleanup();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("auth.data-cleanup", java.time.Duration.ofHours(1), java.time.Duration.ofMinutes(5), () -> cleanup());
+    }
+
     @Transactional
     public void cleanup() {
         if (!properties.isCleanupEnabled()) return;

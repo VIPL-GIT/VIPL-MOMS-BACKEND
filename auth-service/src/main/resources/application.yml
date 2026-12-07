@@ -115,6 +115,14 @@ moms:
 
     # MUST be changed in production.
     jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+    # Token signing (6 Dec 2026): user tokens are RS256. The private key stays in auth-service only:
+    # MOMS_JWT_PRIVATE_KEY (PKCS#8 PEM text, from a secret store) or MOMS_JWT_PRIVATE_KEY_FILE. Outside production a
+    # key is generated into the file on first start. Other services fetch the public keys from /.well-known/jwks.json.
+    # The shared jwt-secret above now only signs service tokens limited to internal.service.
+    jwt:
+      private-key: ${MOMS_JWT_PRIVATE_KEY:}
+      private-key-file: ${MOMS_JWT_PRIVATE_KEY_FILE:~/.moms/keys/auth-jwt-signing.pem}
+      previous-public-jwks: ${MOMS_JWT_PREVIOUS_PUBLIC_JWKS:}
 
     # MUST be changed in production.
     hash-pepper: ${MOMS_HASH_PEPPER:change-this-development-hmac-pepper-at-least-32-bytes}

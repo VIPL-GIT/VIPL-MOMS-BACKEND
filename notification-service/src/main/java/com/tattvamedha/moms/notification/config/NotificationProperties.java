@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "moms.notification")
 public class NotificationProperties {
     private boolean mockEnabled = true;
+    /** LOCAL DEVELOPMENT ONLY: write one-time codes to the log (see LocalCodeLog). Refused in production. */
+    private boolean devLogCodes;
     private String defaultLocale = "en-IN";
     private final Dispatcher dispatcher = new Dispatcher();
     private final Retry retry = new Retry();
@@ -13,6 +15,8 @@ public class NotificationProperties {
 
     public boolean isMockEnabled() { return mockEnabled; }
     public void setMockEnabled(boolean mockEnabled) { this.mockEnabled = mockEnabled; }
+    public boolean isDevLogCodes() { return devLogCodes; }
+    public void setDevLogCodes(boolean devLogCodes) { this.devLogCodes = devLogCodes; }
     public String getDefaultLocale() { return defaultLocale; }
     public void setDefaultLocale(String defaultLocale) { this.defaultLocale = defaultLocale; }
     public Dispatcher getDispatcher() { return dispatcher; }
@@ -68,6 +72,14 @@ public class NotificationProperties {
         private boolean enabled;
         private String from = "no-reply@moms.local";
         private String fromName = "MOMS Healthcare";
+        /**
+         * Which certificate authorities the SMTP TLS connection trusts: {@code jdk} (the JDK's own list only),
+         * {@code windows} (the JDK's list plus the Windows certificate store) or {@code auto} (windows on a Windows
+         * machine, jdk elsewhere). Certificates are always verified; see SmtpTrustConfigurer.
+         */
+        private String trustStore = "auto";
+        public String getTrustStore() { return trustStore; }
+        public void setTrustStore(String trustStore) { this.trustStore = trustStore; }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getFrom() { return from; }

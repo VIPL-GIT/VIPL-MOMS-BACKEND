@@ -49,7 +49,7 @@ public class DepartmentController {
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('department.read','department.view','hospital.read','platform.admin')")
-    public Page<DepartmentResponse> list(
+    public com.tattvamedha.moms.common.api.PageResponse<DepartmentResponse> list(
             @RequestParam(required = false) UUID tenantId,
             @RequestParam(required = false) UUID hospitalId,
             @RequestParam(required = false) UUID parentDepartmentId,
@@ -58,7 +58,7 @@ public class DepartmentController {
             @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "departmentName") Pageable pageable,
             Authentication authentication) {
-        return service.list(tenantId, hospitalId, parentDepartmentId, type, status, search, pageable, actors.resolve(authentication));
+        return com.tattvamedha.moms.common.api.PageResponse.of(service.list(tenantId, hospitalId, parentDepartmentId, type, status, search, pageable, actors.resolve(authentication)), v -> v);
     }
 
     @GetMapping("/{id}")

@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -44,6 +45,7 @@ class PatientAppRecordsIT {
     static final List<String> DETAILS = List.of();
 
     @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
     @MockitoBean PatientSelfAccess access;
 
     @Test
@@ -72,6 +74,40 @@ class PatientAppRecordsIT {
         for (String path : LISTS) {
             mvc.perform(get(path).param("patientId", UUID.randomUUID().toString()).with(app)).andExpect(status().isNotFound());
         }
+    }
+
+    /** Local QA 5 Dec 2026: the patient's consultation list had an empty Department column and no diagnosis. */
+    @Test
+    void visitsShowTheDepartmentAndTheDiagnosisOnceCompleted() throws Exception {
+        UUID tenant = UUID.randomUUID(), patient = UUID.randomUUID(), hospital = UUID.randomUUID();
+        UUID done = UUID.randomUUID(), open = UUID.randomUUID();
+        String enc = """
+                INSERT INTO encounters (id, tenant_id, hospital_id, encounter_number, patient_id, patient_name, encounter_type, status,
+                  department_id, department_name, doctor_id, doctor_name, started_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'QA Patient', 'OPD', ?, ?, 'General Medicine', ?, 'QA Doctor', now() - ?::interval, now(), now())""";
+        jdbc.update(enc, done, tenant, hospital, "ENC-IT-" + done.toString().substring(0, 8), patient, "COMPLETED", UUID.randomUUID(), UUID.randomUUID(), "2 days");
+        jdbc.update(enc, open, tenant, hospital, "ENC-IT-" + open.toString().substring(0, 8), patient, "IN_PROGRESS", UUID.randomUUID(), UUID.randomUUID(), "1 hour");
+        String dx = """
+                INSERT INTO diagnoses (id, tenant_id, hospital_id, encounter_id, patient_id, description, diagnosis_type, primary_diagnosis, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())""";
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, done, patient, "Viral fever", "FINAL", true, "ACTIVE");
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, done, patient, "Dehydration", "PROVISIONAL", false, "ACTIVE");
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, done, patient, "Dengue", "DIFFERENTIAL", false, "ACTIVE");
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, done, patient, "Typed by mistake", "FINAL", false, "ENTERED_IN_ERROR");
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, done, patient, "Replaced by a correction", "FINAL", false, "SUPERSEDED");
+        jdbc.update(dx, UUID.randomUUID(), tenant, hospital, open, patient, "Not yet released", "PROVISIONAL", true, "ACTIVE");
+
+        var link = new PatientSelfAccess.Link(patient, tenant);
+        when(access.select(any())).thenReturn(List.of(link));
+        var app = jwt().jwt(j -> j.subject(UUID.randomUUID().toString())).authorities(new SimpleGrantedAuthority("patient.self.read"));
+        mvc.perform(get("/api/v1/treatments/me/visits").with(app))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(2))
+                .andExpect(jsonPath("$.data.content[0].status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.content[0].departmentName").value("General Medicine"))
+                .andExpect(jsonPath("$.data.content[0].diagnosis").doesNotExist())
+                .andExpect(jsonPath("$.data.content[1].departmentName").value("General Medicine"))
+                .andExpect(jsonPath("$.data.content[1].diagnosis").value("Viral fever; Dehydration"));
     }
 
     @Test

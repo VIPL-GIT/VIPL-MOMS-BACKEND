@@ -78,6 +78,8 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
     private final AuditPublisher audit;
     private final OutboxService outbox;
     private final IdempotencyGuard idempotency;
+    /** This hospital's choice of one- or two-person verification of results. */
+    private final com.tattvamedha.moms.common.verification.ReportVerificationSettings verificationSettings;
 
     /** Phase 24: tells billing the service was performed (optional so unit tests can build this class without it). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -207,6 +209,7 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
         bindDefinition(scope, o);
         o.setReceivedAt(Instant.now());
         o.setStatus(LabOrderStatus.RECEIVED);
+        notifyClinic(scope, o, "IN_PROGRESS", null);
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "LAB_SAMPLE_RECEIVED",
                 "LabOrder", o.getId(), o.getPatientId(), o.getSpecimenNumber());
         return orderMapper.toResponse(o);
@@ -227,6 +230,7 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
         o.setReceivedAt(null);
         o.setRejectionCount(o.getRejectionCount() + 1);
         o.setLastRejectionReason(reason);
+        notifyClinic(scope, o, "IN_PROGRESS", null, "RECOLLECTION_NEEDED");
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "LAB_SAMPLE_REJECTED",
                 "LabOrder", o.getId(), o.getPatientId(), rejectedSpecimen + ": " + reason);
         log.warn("Specimen rejected orderId={} specimen={}", o.getId(), rejectedSpecimen);
@@ -299,6 +303,7 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
         o.setCriticalResult(critical);
         o.setStatus(LabOrderStatus.RESULT_ENTERED);
         o.setResultEnteredAt(Instant.now());
+        notifyClinic(scope, o, "IN_PROGRESS", null, "AWAITING_VERIFICATION");
         o.setResultEnteredBy(actorId(scope.actor()));
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "LAB_RESULTS_ENTERED",
                 "LabOrder", o.getId(), o.getPatientId(), params.size() + " parameter(s)" + (critical ? ", CRITICAL" : ""));
@@ -313,8 +318,11 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
         CurrentActor actor = scope.actor();
         LabOrder o = lock(scope, orderId);
         require(o, "verify", LabOrderStatus.RESULT_ENTERED);
-        // Four-eyes principle: the person who entered results may not verify them.
-        if (Objects.equals(o.getResultEnteredBy(), actorId(actor)) && !actor.has("laboratory.result.self-verify")) {
+        // Four-eyes principle by default: the person who entered results may not verify them, unless the hospital
+        // chose single-person verification or this person may verify their own results.
+        boolean samePerson = Objects.equals(o.getResultEnteredBy(), actorId(actor));
+        if (samePerson && !actor.has("laboratory.result.self-verify")
+                && verificationSettings.secondPersonRequired(scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_VERIFICATION_NOT_ALLOWED",
                     "Results must be verified by a different authorised person than the one who entered them.");
         }
@@ -328,7 +336,8 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
                 + (o.isCriticalResult() ? " - CRITICAL VALUE" : ""));
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION,
                 o.isCriticalResult() ? "LAB_CRITICAL_RESULT_RELEASED" : "LAB_RESULTS_VERIFIED",
-                "LabOrder", o.getId(), o.getPatientId(), o.getSpecimenNumber());
+                "LabOrder", o.getId(), o.getPatientId(), o.getSpecimenNumber()
+                        + (samePerson ? " (entered and verified by the same person)" : ""));
         if (o.isCriticalResult()) {
             log.warn("Critical lab result released orderId={} - ordering clinician must be informed per hospital protocol", o.getId());
             if (alerts != null && o.getOrderingDoctorId() != null) {
@@ -336,7 +345,7 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
                         List.of(o.getOrderingDoctorId()), null, "momsstaff://opd", "LabOrder", o.getId());
             }
         }
-        // Released to the patient only now that a second person has verified it.
+        // Released to the patient only now that it is verified.
         if (alerts != null) {
             alerts.toPatient(scope.tenantId(), scope.hospitalId(), "LAB_REPORT_READY", "lab-report-ready:" + o.getId(),
                     o.getPatientId(), "moms://lab-reports/" + o.getId(), Map.of(), "LabOrder", o.getId());
@@ -405,13 +414,27 @@ public class LabWorkflowServiceImpl implements LabWorkflowService {
     }
 
     private void notifyClinic(Scope scope, LabOrder o, String status, String summary) {
+        notifyClinic(scope, o, status, summary, o.getStatus().name());
+    }
+
+    /**
+     * Tells the ordering doctor's clinical order how the test is progressing: the order status (IN_PROGRESS /
+     * COMPLETED) and the laboratory's own step ({@code departmentStatus}, e.g. SAMPLE_COLLECTED, RECEIVED,
+     * AWAITING_VERIFICATION, VERIFIED). Orders not placed by a doctor (walk-in requests) have nothing to tell.
+     */
+    private void notifyClinic(Scope scope, LabOrder o, String status, String summary, String departmentStatus) {
+        if (o.getClinicalOrderId() == null) {
+            return;
+        }
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("clinicalOrderId", o.getClinicalOrderId());
         event.put("status", status);
         event.put("resultSummary", summary);
+        event.put("departmentStatus", departmentStatus);
+        event.put("at", Instant.now());
         outbox.enqueue(new OutboxMessage("LAB_ORDER_" + status, "LabOrder", o.getId(), "treatment-service",
                 "/api/v1/treatments/internal/order-status", scope.tenantId(), scope.hospitalId(),
-                "lab-status:" + o.getId() + ":" + status + ":" + o.getRejectionCount(), event));
+                "lab-status:" + o.getId() + ":" + departmentStatus + ":" + o.getRejectionCount(), event));
     }
 
     static ResultFlag flag(LabTestParameter p, BigDecimal v) {

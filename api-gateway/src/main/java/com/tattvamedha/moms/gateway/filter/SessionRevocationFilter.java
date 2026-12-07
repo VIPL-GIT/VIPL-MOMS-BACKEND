@@ -36,6 +36,12 @@ import reactor.core.publisher.Mono;
  * change data are always checked live. A signed-out answer is remembered for that token until it expires. Calls to
  * auth-service itself are skipped because it validates the session on every request. If auth-service cannot be
  * reached, changes are refused (503) and reads continue unless {@code moms.security.session-check.fail-closed=true}.</p>
+ *
+ * <p>Scale update (6 Dec 2026): auth-service writes every sign-out to Redis ({@code moms:session:revoked:<id>}) and
+ * keeps a "feed is live" marker ({@code moms:session:revocations:ready}). While the marker is present one Redis read
+ * answers the check, including for changes, so auth-service is not called on every request. Without the marker, or if
+ * Redis does not answer within 300 ms, the live check above is used. {@code moms.security.session-check.redis=false}
+ * turns the Redis answer off.</p>
  */
 @Component
 public class SessionRevocationFilter implements GlobalFilter, Ordered {
@@ -48,6 +54,10 @@ public class SessionRevocationFilter implements GlobalFilter, Ordered {
     private final boolean failClosed;
     private final Duration activeTtl;
     private final Map<String, Instant> active = new ConcurrentHashMap<>();
+    /** Sign-outs published by auth-service (6 Dec 2026); null = always ask auth-service. */
+    private final org.springframework.data.redis.core.ReactiveStringRedisTemplate redis;
+    static final String REVOKED_PREFIX = "moms:session:revoked:";
+    static final String FEED_KEY = "moms:session:revocations:ready";
     private final Map<String, Instant> revoked = new ConcurrentHashMap<>();
 
     public SessionRevocationFilter(
@@ -57,7 +67,10 @@ public class SessionRevocationFilter implements GlobalFilter, Ordered {
             @Value("${moms.security.session-check.enabled:true}") boolean enabled,
             @Value("${moms.security.session-check.fail-closed:false}") boolean failClosed,
             @Value("${moms.security.session-check.cache-seconds:20}") long cacheSeconds,
-            @Value("${moms.security.session-check.auth-service-url:lb://auth-service}") String authServiceUrl) {
+            @Value("${moms.security.session-check.auth-service-url:lb://auth-service}") String authServiceUrl,
+            ObjectProvider<org.springframework.data.redis.core.ReactiveStringRedisTemplate> redis,
+            @Value("${moms.security.session-check.redis:true}") boolean useRedis) {
+        this.redis = useRedis ? redis.getIfAvailable() : null;
         // Spring Boot 4 moved WebClient auto-configuration to an optional module, so a
         // WebClient.Builder bean may not exist; fall back to a plain builder.
         WebClient.Builder b = builders.getIfAvailable(WebClient::builder).clone().baseUrl(authServiceUrl.replaceFirst("^lb://", "http://"));
@@ -121,6 +134,35 @@ public class SessionRevocationFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         Instant tokenExpiry = auth.getToken().getExpiresAt() == null ? now.plusSeconds(900) : auth.getToken().getExpiresAt();
+        // Scale update (6 Dec 2026): auth-service publishes every sign-out to Redis and keeps a "feed is live"
+        // marker. One Redis read answers most checks; without the marker, or if Redis fails, ask auth-service.
+        Mono<Boolean> published = redis == null ? Mono.empty() : redis.opsForValue()
+                .multiGet(java.util.List.of(REVOKED_PREFIX + sessionId, FEED_KEY))
+                .timeout(Duration.ofMillis(300))
+                .flatMap(values -> {
+                    if (values.get(0) != null) {
+                        return Mono.just(false);
+                    }
+                    return values.get(1) != null ? Mono.just(true) : Mono.<Boolean>empty();
+                })
+                .onErrorResume(error -> Mono.empty());
+        return published
+                .map(valid -> {
+                    if (!valid) {
+                        remember(revoked, tokenKey, tokenExpiry);
+                        active.remove(sessionId);
+                        return reject(exchange);
+                    }
+                    remember(active, sessionId, now.plus(activeTtl));
+                    return chain.filter(exchange);
+                })
+                .switchIfEmpty(Mono.fromSupplier(() -> live(exchange, auth, chain, sessionId, tokenKey, tokenExpiry, write, now)))
+                .flatMap(next -> next);
+    }
+
+    /** Asks auth-service whether the session is still active (no published answer available). */
+    private Mono<Void> live(ServerWebExchange exchange, JwtAuthenticationToken auth, GatewayFilterChain chain, String sessionId,
+                            String tokenKey, Instant tokenExpiry, boolean write, Instant now) {
         return webClient.get()
                 .uri("/api/v1/auth/sessions/current/validate")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + auth.getToken().getTokenValue())

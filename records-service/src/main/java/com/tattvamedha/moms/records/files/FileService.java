@@ -44,6 +44,10 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class FileService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(FileService.class);
     private static final List<String> PATIENT_CARE_READ = List.of("healthcare.consumer.read", "appointment.read",
             "treatment.read", "records.read", "admission.read", "emergency.manage");
@@ -355,6 +359,25 @@ public class FileService {
         return new Content(f, store.resolve(key), f.contentType());
     }
 
+    /** Image categories that may be shown on public hospital pages (once the owner record is published). */
+    static final java.util.Set<FileCategory> PUBLIC_IMAGE_CATEGORIES = java.util.EnumSet.of(FileCategory.HOSPITAL_LOGO,
+            FileCategory.DEPARTMENT_IMAGE, FileCategory.STAFF_PHOTO);
+
+    /**
+     * Public discovery (service callers only): the bytes of an attached logo, department picture or staff photo, and only
+     * for the owner the caller names. Whether the owner is published is checked by the caller (healthcare-consumer).
+     */
+    public Content publicImage(UUID fileId, String category, UUID ownerId, boolean thumbnail) {
+        StoredFile f = findAny(fileId);
+        if (f == null || !"ATTACHED".equals(f.status()) || f.confidential() || !PUBLIC_IMAGE_CATEGORIES.contains(f.category())
+                || !f.category().name().equals(category) || !Objects.equals(f.ownerId(), ownerId)) {
+            throw notAvailable();
+        }
+        String key = thumbnail && f.thumbnailKey() != null ? f.thumbnailKey() : f.storageKey();
+        if (!store.exists(key)) throw notAvailable();
+        return new Content(f, store.resolve(key), f.contentType());
+    }
+
     private StoredFile findVisible(UUID fileId) {
         CurrentActor actor = ActorResolver.current();
         StoredFile f = findAny(fileId);
@@ -565,7 +588,17 @@ public class FileService {
      * Hourly: removes uploads never linked to a record, retired photos/logos past their retention, and abandoned
      * temporary files. Clinical and legal documents are only ever retired, never deleted automatically.
      */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(fixedDelayString = "${moms.files.cleanup-interval-ms:3600000}", initialDelayString = "${moms.files.cleanup-initial-delay-ms:300000}")
+    public void scheduledCleanupOnSchedule() {
+        if (jobLock == null) {
+            scheduledCleanup();
+            return;
+        }
+        jobLock.runExclusive("records.file-cleanup", java.time.Duration.ofHours(1), java.time.Duration.ofMinutes(5), () -> scheduledCleanup());
+    }
+
     public void scheduledCleanup() {
         try {
             cleanup(Instant.now());

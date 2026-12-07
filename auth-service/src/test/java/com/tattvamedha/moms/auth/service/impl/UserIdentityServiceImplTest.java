@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.tattvamedha.moms.auth.entity.UserAccount;
+import com.tattvamedha.moms.auth.entity.enums.AccountKind;
 import com.tattvamedha.moms.auth.entity.enums.DeliveryChannel;
 import com.tattvamedha.moms.auth.entity.enums.LoginIdentifierType;
 import com.tattvamedha.moms.auth.entity.enums.UserType;
 import com.tattvamedha.moms.auth.exception.ContactNotVerifiedException;
 import com.tattvamedha.moms.auth.repository.UserAccountRepository;
+import com.tattvamedha.moms.auth.security.SignInChannelPolicy;
 import com.tattvamedha.moms.auth.service.ResolvedUserIdentity;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,12 +24,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class UserIdentityServiceImplTest {
     @Mock
     private UserAccountRepository users;
+    @Mock
+    private SignInChannelPolicy channels;
     private UserIdentityServiceImpl service;
     private UserAccount account;
 
     @BeforeEach
     void setUp() {
-        service = new UserIdentityServiceImpl(users);
+        service = new UserIdentityServiceImpl(users, channels);
+        org.mockito.Mockito.lenient().when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.PATIENT_APP);
         account = new UserAccount();
         account.setUsername("consumer.one");
         account.setNormalizedUsername("consumer.one");
@@ -40,7 +45,7 @@ class UserIdentityServiceImplTest {
 
     @Test
     void rejectsUnverifiedEmailIdentifier() {
-        when(users.findByNormalizedEmail("consumer@example.com"))
+        when(users.findByEmail(AccountKind.PATIENT, "consumer@example.com"))
                 .thenReturn(Optional.of(account));
         ResolvedUserIdentity identity = service.resolve("consumer@example.com");
         assertThat(identity.identifierType()).isEqualTo(LoginIdentifierType.EMAIL);
@@ -51,7 +56,7 @@ class UserIdentityServiceImplTest {
     @Test
     void acceptsVerifiedEmailIdentifierAndForcesEmailChannel() {
         account.setEmailVerified(true);
-        when(users.findByNormalizedEmail("consumer@example.com"))
+        when(users.findByEmail(AccountKind.PATIENT, "consumer@example.com"))
                 .thenReturn(Optional.of(account));
         ResolvedUserIdentity identity = service.resolve("consumer@example.com");
         assertThat(service.resolveOtpChannel(identity, null, false))
@@ -60,7 +65,7 @@ class UserIdentityServiceImplTest {
 
     @Test
     void rejectsUnverifiedMobileIdentifier() {
-        when(users.findByNormalizedMobile("+919876543210"))
+        when(users.findByMobile(AccountKind.PATIENT, "+919876543210"))
                 .thenReturn(Optional.of(account));
         ResolvedUserIdentity identity = service.resolve("+91 98765-43210");
         assertThat(identity.identifierType()).isEqualTo(LoginIdentifierType.MOBILE);
@@ -107,5 +112,37 @@ class UserIdentityServiceImplTest {
         ResolvedUserIdentity identity = service.resolve("consumer.one");
         assertThatThrownBy(() -> service.resolveOtpChannel(identity, null, false))
                 .isInstanceOf(ContactNotVerifiedException.class);
+    }
+
+    @Test
+    void samePhoneFindsTheStaffAccountFromThePortalAndThePatientAccountFromTheApp() {
+        UserAccount staff = new UserAccount();
+        staff.setUsername("dr.one");
+        staff.setUserType(UserType.STAFF);
+        when(users.findByMobile(AccountKind.WORKFORCE, "+919876543210")).thenReturn(Optional.of(staff));
+        when(users.findByMobile(AccountKind.PATIENT, "+919876543210")).thenReturn(Optional.of(account));
+
+        when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.WEB_PORTAL);
+        assertThat(service.resolve("+919876543210").user()).isSameAs(staff);
+        when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.STAFF_APP);
+        assertThat(service.resolve("+919876543210").user()).isSameAs(staff);
+        when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.PATIENT_APP);
+        assertThat(service.resolve("+919876543210").user()).isSameAs(account);
+    }
+
+    @Test
+    void callerWithoutAppNameGetsStaffAccountFirstThenPatientAccount() {
+        when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.UNSPECIFIED);
+        when(users.findByEmail(AccountKind.WORKFORCE, "consumer@example.com")).thenReturn(Optional.empty());
+        when(users.findByEmail(AccountKind.PATIENT, "consumer@example.com")).thenReturn(Optional.of(account));
+        assertThat(service.resolve("consumer@example.com").user()).isSameAs(account);
+    }
+
+    @Test
+    void portalDoesNotFindAPatientOnlyAccount() {
+        when(channels.currentChannel()).thenReturn(SignInChannelPolicy.Channel.WEB_PORTAL);
+        when(users.findByEmail(AccountKind.WORKFORCE, "consumer@example.com")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.resolve("consumer@example.com"))
+                .isInstanceOf(com.tattvamedha.moms.auth.exception.AuthenticationFailedException.class);
     }
 }

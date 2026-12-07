@@ -1,6 +1,7 @@
 package com.tattvamedha.moms.auth.service.impl;
 
 import com.tattvamedha.moms.auth.entity.UserAccount;
+import com.tattvamedha.moms.auth.entity.enums.AccountKind;
 import com.tattvamedha.moms.auth.entity.enums.AccountStatus;
 import com.tattvamedha.moms.auth.entity.enums.DeliveryChannel;
 import com.tattvamedha.moms.auth.entity.enums.LoginIdentifierType;
@@ -9,6 +10,7 @@ import com.tattvamedha.moms.auth.exception.ContactNotVerifiedException;
 import com.tattvamedha.moms.auth.exception.FirstLoginSetupRequiredException;
 import com.tattvamedha.moms.auth.exception.InvalidRequestException;
 import com.tattvamedha.moms.auth.repository.UserAccountRepository;
+import com.tattvamedha.moms.auth.security.SignInChannelPolicy;
 import com.tattvamedha.moms.auth.service.ResolvedUserIdentity;
 import com.tattvamedha.moms.auth.service.UserIdentityService;
 import com.tattvamedha.moms.auth.util.IdentityNormalizer;
@@ -21,9 +23,33 @@ import org.springframework.stereotype.Service;
 public class UserIdentityServiceImpl implements UserIdentityService {
     private static final Logger log = LoggerFactory.getLogger(UserIdentityServiceImpl.class);
     private final UserAccountRepository users;
+    private final SignInChannelPolicy channels;
 
-    public UserIdentityServiceImpl(UserAccountRepository users) {
+    public UserIdentityServiceImpl(UserAccountRepository users, SignInChannelPolicy channels) {
         this.users = users;
+        this.channels = channels;
+    }
+
+    /**
+     * Which kinds of account a mobile number or email may sign in to from the calling application. One person may
+     * have a patient account and a staff account with the same contacts (V48): the Swastya app finds the patient
+     * account, the web portal and the MOMS Staff app find the staff account. A caller that does not name its
+     * application (scripts, older app builds) gets the staff account first, then the patient account.
+     */
+    private java.util.List<AccountKind> kindsForCaller() {
+        return switch (channels.currentChannel()) {
+            case PATIENT_APP, PATIENT_WEB -> java.util.List.of(AccountKind.PATIENT);
+            case WEB_PORTAL, STAFF_APP -> java.util.List.of(AccountKind.WORKFORCE);
+            case UNSPECIFIED -> java.util.List.of(AccountKind.WORKFORCE, AccountKind.PATIENT);
+        };
+    }
+
+    private java.util.Optional<UserAccount> byContact(boolean email, String normalized) {
+        for (AccountKind kind : kindsForCaller()) {
+            java.util.Optional<UserAccount> found = email ? users.findByEmail(kind, normalized) : users.findByMobile(kind, normalized);
+            if (found.isPresent()) return found;
+        }
+        return java.util.Optional.empty();
     }
 
     @Override
@@ -35,14 +61,14 @@ public class UserIdentityServiceImpl implements UserIdentityService {
 
         if (raw.contains("@")) {
             String normalized = IdentityNormalizer.email(raw);
-            UserAccount user = users.findByNormalizedEmail(normalized)
+            UserAccount user = byContact(true, normalized)
                     .orElseThrow(this::authenticationFailed);
             return new ResolvedUserIdentity(user, LoginIdentifierType.EMAIL);
         }
 
         if (looksLikeMobile(raw)) {
             String normalized = IdentityNormalizer.mobile(raw);
-            UserAccount user = users.findByNormalizedMobile(normalized)
+            UserAccount user = byContact(false, normalized)
                     .orElseThrow(this::authenticationFailed);
             return new ResolvedUserIdentity(user, LoginIdentifierType.MOBILE);
         }

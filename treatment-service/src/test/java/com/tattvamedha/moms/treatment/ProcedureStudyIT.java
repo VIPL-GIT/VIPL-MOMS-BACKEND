@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -150,6 +151,33 @@ class ProcedureStudyIT {
         return jdbc.queryForObject("select id::text from procedure_studies where clinical_order_id = ?::uuid", String.class, orderId);
     }
 
+    /** A hospital with one cardiologist on duty may allow the interpreting doctor to verify; it is recorded as such. */
+    @Test
+    void hospitalMayAllowTheInterpretingClinicianToVerify() throws Exception {
+        String settings = "/api/v1/treatments/settings/report-verification";
+        JwtRequestPostProcessor admin = user(UUID.randomUUID(), "TEST Medical Superintendent", "hospital.report-verification.manage");
+        String[] o = orderEcg();
+        String study = studyOf(o[1]);
+        call("POST", "/api/v1/treatments/procedures/" + study + "/perform", nurse(), "{\"notes\":\"TEST tracing\"}", 200);
+        call("POST", "/api/v1/treatments/procedures/" + study + "/report", cardiologist(),
+                "{\"findings\":\"TEST synthetic: sinus rhythm\",\"interpretation\":\"TEST synthetic: normal ECG\"}", 200);
+        assertThat((Boolean) JsonPath.read(call("GET", settings, cardiologist(), null, 200), "$.data.secondPersonRequired")).isTrue();
+        call("POST", "/api/v1/treatments/procedures/" + study + "/verify", cardiologist(), null, 403);
+        mvc.perform(put(settings).with(cardiologist()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"secondPersonRequired\":false,\"reason\":\"One cardiologist on duty\"}")).andExpect(status().isForbidden());
+        try {
+            mvc.perform(put(settings).with(admin).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"secondPersonRequired\":false,\"reason\":\"One cardiologist on duty\"}")).andExpect(status().isOk());
+            assertThat((String) JsonPath.read(call("POST", "/api/v1/treatments/procedures/" + study + "/verify", cardiologist(), null, 200),
+                    "$.data.status")).isEqualTo("VERIFIED");
+            assertThat(jdbc.queryForObject("select count(*) from outbox_events where payload::text like '%PROCEDURE_VERIFIED%' "
+                    + "and payload::text like '%interpreted and verified by the same person%'", Integer.class)).isEqualTo(1);
+        } finally {
+            mvc.perform(put(settings).with(admin).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"secondPersonRequired\":true,\"reason\":\"Back to two clinicians\"}")).andExpect(status().isOk());
+        }
+    }
+
     @Test
     void ecgIsPerformedInterpretedAndVerifiedByADifferentClinicianBeforeAnyoneSeesTheReport() throws Exception {
         String[] o = orderEcg();
@@ -174,7 +202,7 @@ class ProcedureStudyIT {
                 "{\"findings\":\"TEST synthetic: sinus rhythm, rate 72\",\"interpretation\":\"TEST synthetic: normal ECG\"}", 200);
         // Before verification the nurse sees no findings; the author cannot verify their own report.
         String draft = call("GET", "/api/v1/treatments/procedures/" + study, nurse(), null, 200);
-        assertThat((Object) JsonPath.read(draft, "$.data.findings")).isNull();
+        assertThat((Object) com.jayway.jsonpath.JsonPath.using(com.jayway.jsonpath.Configuration.defaultConfiguration().addOptions(com.jayway.jsonpath.Option.DEFAULT_PATH_LEAF_TO_NULL)).parse(draft).read("$.data.findings")).isNull();
         assertThat((String) JsonPath.read(call("POST", "/api/v1/treatments/procedures/" + study + "/verify", cardiologist(), null, 403), "$.code"))
                 .isEqualTo("SELF_VERIFICATION_NOT_ALLOWED");
         // Another clinician cannot overwrite the author's report.
@@ -198,9 +226,7 @@ class ProcedureStudyIT {
                 "%procedure-released:" + study + "%")).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from outbox_events where idempotency_key like ?", Integer.class,
                 "%procedure-report:" + study + "%")).isEqualTo(1);
-        // Four-eyes is also enforced by the database.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
-                "update procedure_studies set verified_by = reported_by where id = ?::uuid", study)).isInstanceOf(RuntimeException.class);
+        // The two-person rule is the hospital's choice (report_verification_settings), checked when verifying.
     }
 
     @Test

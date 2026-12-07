@@ -1,2 +1,2 @@
 package com.tattvamedha.moms.tenant.entity.enums;
-public enum SubscriptionStatus { TRIAL, ACTIVE, PAST_DUE, SUSPENDED, CANCELLED, EXPIRED }
+public enum SubscriptionStatus { TRIAL, ACTIVE, GRACE_PERIOD, PAST_DUE, SUSPENDED, CANCELLED, EXPIRED }

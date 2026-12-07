@@ -67,6 +67,8 @@ public class ImagingWorkflowService {
     private final AuditPublisher audit;
     private final OutboxService outbox;
     private final IdempotencyGuard idempotency;
+    /** This hospital's choice of one- or two-person verification of reports. */
+    private final com.tattvamedha.moms.common.verification.ReportVerificationSettings verificationSettings;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     /** Central file store (records-service): report attachments. */
     private final com.tattvamedha.moms.common.files.FileReferenceClient files;
@@ -194,6 +196,7 @@ public class ImagingWorkflowService {
         o.setScheduledAt(r.scheduledAt());
         o.setRoomName(r.roomName());
         o.setStatus(ImagingStatus.SCHEDULED);
+        notifyClinic(scope, o, "ORDERED", null);
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "IMAGING_SCHEDULED", "ImagingOrder", o.getId(),
                 o.getPatientId(), r.roomName());
         return mapper.toResponse(o);
@@ -263,6 +266,7 @@ public class ImagingWorkflowService {
         o.setReportedBy(actorId(scope.actor()));
         o.setReporterName(com.tattvamedha.moms.common.security.ActorResolver.currentDisplayName());
         o.setStatus(ImagingStatus.REPORTED);
+        notifyClinic(scope, o, "IN_PROGRESS", null, "AWAITING_VERIFICATION");
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "IMAGING_REPORTED", "ImagingOrder", o.getId(),
                 o.getPatientId(), null);
         return mapper.toResponse(o);
@@ -274,8 +278,11 @@ public class ImagingWorkflowService {
         CurrentActor actor = scope.actor();
         ImagingOrder o = lock(scope, id);
         require(o, "verify", ImagingStatus.REPORTED);
-        // A resident's draft must be signed off by another radiologist unless self-verification is permitted.
-        if (Objects.equals(o.getReportedBy(), actorId(actor)) && !actor.has("radiology.report.self-verify")) {
+        // By default another radiologist signs the report off; the hospital may allow single-person verification,
+        // and a radiologist may hold permission to verify their own reports.
+        boolean samePerson = Objects.equals(o.getReportedBy(), actorId(actor));
+        if (samePerson && !actor.has("radiology.report.self-verify")
+                && verificationSettings.secondPersonRequired(scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_VERIFICATION_NOT_ALLOWED", "The report must be verified by a different radiologist.");
         }
         o.setVerifiedAt(Instant.now());
@@ -284,7 +291,7 @@ public class ImagingWorkflowService {
         o.setStatus(ImagingStatus.VERIFIED);
         notifyClinic(scope, o, "COMPLETED", o.getImpression().length() > 900 ? o.getImpression().substring(0, 900) + "..." : o.getImpression());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "IMAGING_VERIFIED", "ImagingOrder", o.getId(),
-                o.getPatientId(), o.getAccessionNumber());
+                o.getPatientId(), o.getAccessionNumber() + (samePerson ? " (reported and verified by the same person)" : ""));
         if (alerts != null) {
             alerts.toPatient(scope.tenantId(), scope.hospitalId(), "LAB_REPORT_READY", "imaging-report-ready:" + o.getId(),
                     o.getPatientId(), "moms://imaging-reports/" + o.getId(), java.util.Map.of(), "ImagingOrder", o.getId());
@@ -315,7 +322,7 @@ public class ImagingWorkflowService {
         o.setFindings(r.findings());
         o.setImpression(r.impression());
         o.setAmendedAt(Instant.now());
-        notifyClinic(scope, o, "COMPLETED", "Amended: " + (r.impression().length() > 880 ? r.impression().substring(0, 880) + "..." : r.impression()));
+        notifyClinic(scope, o, "COMPLETED", "Amended: " + (r.impression().length() > 880 ? r.impression().substring(0, 880) + "..." : r.impression()), "AMENDED");
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "IMAGING_REPORT_AMENDED", "ImagingOrder", o.getId(),
                 o.getPatientId(), r.reason().trim());
         if (alerts != null) {
@@ -403,13 +410,26 @@ public class ImagingWorkflowService {
     }
 
     private void notifyClinic(Scope scope, ImagingOrder o, String status, String summary) {
+        notifyClinic(scope, o, status, summary, o.getStatus().name());
+    }
+
+    /**
+     * Tells the ordering doctor's clinical order how the study is progressing: the order status and radiology's own
+     * step ({@code departmentStatus}: SCHEDULED, IN_PROGRESS, PERFORMED, AWAITING_VERIFICATION, VERIFIED, AMENDED).
+     */
+    private void notifyClinic(Scope scope, ImagingOrder o, String status, String summary, String departmentStatus) {
+        if (o.getClinicalOrderId() == null) {
+            return;
+        }
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("clinicalOrderId", o.getClinicalOrderId());
         event.put("status", status);
         event.put("resultSummary", summary);
+        event.put("departmentStatus", departmentStatus);
+        event.put("at", Instant.now());
         outbox.enqueue(new OutboxMessage("IMAGING_ORDER_" + status, "ImagingOrder", o.getId(), "treatment-service",
                 "/api/v1/treatments/internal/order-status", scope.tenantId(), scope.hospitalId(),
-                "imaging-status:" + o.getId() + ":" + status, event));
+                "imaging-status:" + o.getId() + ":" + departmentStatus + ":" + System.currentTimeMillis() / 1000, event));
     }
 
     private ImagingOrder lock(Scope scope, UUID id) {

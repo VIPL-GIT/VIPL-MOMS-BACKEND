@@ -35,16 +35,24 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
             UUID id, UUID recipientUserId, NotificationChannel channel);
     long countByRecipientUserIdAndChannelAndReadAtIsNullAndArchivedAtIsNull(
             UUID recipientUserId, NotificationChannel channel);
+
+    /** Unread messages in the inbox: delivered ones only (see {@link #inbox}). */
+    @Query("select count(d) from NotificationDelivery d where d.recipientUserId = :userId and d.channel = :channel "
+            + "and d.readAt is null and d.archivedAt is null and d.status in (com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.SENT, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.DELIVERED, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.READ)")
+    long countUnreadDelivered(@Param("userId") UUID userId, @Param("channel") NotificationChannel channel);
     List<NotificationDelivery> findAllByRecipientUserIdAndChannelAndReadAtIsNullAndArchivedAtIsNull(
             UUID recipientUserId, NotificationChannel channel);
     List<NotificationDelivery> findAllByRecipientUserIdAndChannelAndReadAtIsNotNullAndArchivedAtIsNull(
             UUID recipientUserId, NotificationChannel channel);
 
     // ---- In-app inbox: filtered and paged in PostgreSQL; the notification row is fetched in the same query (no N+1).
+    // Only messages that have actually been delivered: a reminder scheduled for next week, or one cancelled with its
+    // appointment, is not in the inbox (local QA 5 Dec 2026: both were shown at once).
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "notification")
     @Query(value = """
             select d from NotificationDelivery d
             where d.recipientUserId = :userId and d.channel = :channel
+              and d.status in (com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.SENT, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.DELIVERED, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.READ)
               and (:view <> 'UNREAD' or (d.readAt is null and d.archivedAt is null))
               and (:view <> 'READ' or (d.readAt is not null and d.archivedAt is null))
               and (:view <> 'ARCHIVED' or d.archivedAt is not null)
@@ -53,6 +61,7 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
             countQuery = """
             select count(d) from NotificationDelivery d
             where d.recipientUserId = :userId and d.channel = :channel
+              and d.status in (com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.SENT, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.DELIVERED, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.READ)
               and (:view <> 'UNREAD' or (d.readAt is null and d.archivedAt is null))
               and (:view <> 'READ' or (d.readAt is not null and d.archivedAt is null))
               and (:view <> 'ARCHIVED' or d.archivedAt is not null)
@@ -63,7 +72,8 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
 
     /** Bulk update: no rows are loaded into memory. */
     @org.springframework.data.jpa.repository.Modifying
-    @Query("update NotificationDelivery d set d.readAt = :now where d.recipientUserId = :userId and d.channel = :channel and d.readAt is null and d.archivedAt is null")
+    @Query("update NotificationDelivery d set d.readAt = :now where d.recipientUserId = :userId and d.channel = :channel and d.readAt is null and d.archivedAt is null "
+            + "and d.status in (com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.SENT, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.DELIVERED, com.tattvamedha.moms.notification.entity.enums.DeliveryStatus.READ)")
     int markAllRead(@Param("userId") UUID userId, @Param("channel") NotificationChannel channel, @Param("now") Instant now);
 
     @org.springframework.data.jpa.repository.Modifying

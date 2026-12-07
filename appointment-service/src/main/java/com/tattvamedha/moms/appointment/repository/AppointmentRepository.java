@@ -33,4 +33,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID>,
     int maxToken(@Param("t") UUID t, @Param("h") UUID h, @Param("doctorId") UUID doctorId, @Param("date") LocalDate date);
     @Query("select count(a) > 0 from Appointment a where a.tenantId = :t and a.hospitalId = :h and a.patientId = :patientId and a.appointmentDate = :date and a.startTime < :end and a.endTime > :start and a.status in :active")
     boolean patientHasOverlap(@Param("t") UUID t, @Param("h") UUID h, @Param("patientId") UUID patientId, @Param("date") LocalDate date, @Param("start") java.time.LocalTime start, @Param("end") java.time.LocalTime end, @Param("active") java.util.Collection<com.tattvamedha.moms.appointment.entity.enums.AppointmentStatus> active);
+    @Query("select count(a) > 0 from Appointment a where a.tenantId = :t and a.hospitalId <> :h and a.doctorId = :doctorId and a.appointmentDate = :date and a.startTime < :end and a.endTime > :start and a.status in :active")
+    boolean doctorBusyElsewhere(@Param("t") UUID t, @Param("h") UUID h, @Param("doctorId") UUID doctorId, @Param("date") LocalDate date, @Param("start") java.time.LocalTime start, @Param("end") java.time.LocalTime end, @Param("active") java.util.Collection<com.tattvamedha.moms.appointment.entity.enums.AppointmentStatus> active);
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id")
+    java.util.Optional<Appointment> lockById(@Param("id") UUID id);
 }

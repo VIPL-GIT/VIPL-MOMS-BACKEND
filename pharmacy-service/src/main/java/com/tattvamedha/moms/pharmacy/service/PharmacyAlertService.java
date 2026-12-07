@@ -24,6 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PharmacyAlertService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(PharmacyAlertService.class);
 
     private final MedicineBatchRepository batches;
@@ -69,7 +73,17 @@ public class PharmacyAlertService {
         return true;
     }
 
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.pharmacy.alerts.cron:0 20 7 * * *}")
+    public void sweepOnSchedule() {
+        if (jobLock == null) {
+            sweep();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("pharmacy.stock-alerts", java.time.Duration.ofHours(1), java.time.Duration.ofMinutes(10), () -> sweep());
+    }
+
     @Transactional
     public int sweep() {
         int[] n = {0};

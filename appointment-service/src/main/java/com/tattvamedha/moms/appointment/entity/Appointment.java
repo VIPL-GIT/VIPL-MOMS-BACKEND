@@ -125,4 +125,19 @@ public class Appointment extends HospitalScopedEntity {
 
     @Column(name = "charge_posted", nullable = false)
     private boolean chargePosted = false;
+
+    @Column(name = "hold_expires_at")
+    private Instant holdExpiresAt;
+
+    @Column(name = "payment_status", length = 30)
+    private String paymentStatus;
+
+    @Column(name = "payment_intent_id")
+    private UUID paymentIntentId;
+
+    @Column(name = "payment_reference", length = 80)
+    private String paymentReference;
+
+    @Column(name = "booked_by_user_id")
+    private UUID bookedByUserId;
 }

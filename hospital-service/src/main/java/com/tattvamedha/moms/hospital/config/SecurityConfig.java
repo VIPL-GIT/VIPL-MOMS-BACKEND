@@ -10,9 +10,10 @@ public class SecurityConfig {
   .authorizeHttpRequests(x->x.requestMatchers("/actuator/health","/actuator/info").permitAll().anyRequest().authenticated())
   .oauth2ResourceServer(x->x.jwt(j->j.jwtAuthenticationConverter(c))).build();}
  @Bean JwtDecoder decoder(@Value("${moms.security.jwt-secret}")String secret,@Value("${moms.security.jwt-issuer}")String issuer,
-  @Value("${moms.security.jwt-audience}")String audience){
-  var key=new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8),"HmacSHA256");NimbusJwtDecoder d=NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-  d.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer),new AudienceValidator(audience)));return d;}
+  @Value("${moms.security.jwt-audience}")String audience,@Value("${moms.security.jwt.legacy-user-hs256:false}")boolean legacyUserHs256,
+  com.tattvamedha.moms.common.security.jwt.PlatformJwtKeys keys){
+  // User tokens: RS256 from auth-service. Shared key: service tokens with internal.service only.
+  return com.tattvamedha.moms.common.security.jwt.PlatformJwtDecoders.create(keys,secret,issuer,audience,legacyUserHs256);}
  @Bean JwtAuthenticationConverter converter(com.tattvamedha.moms.common.authz.EffectiveAuthoritiesConverter g){
   // Effective permissions of the request's hospital, resolved by auth-service (not the token's claim).
   var c=new JwtAuthenticationConverter();c.setJwtGrantedAuthoritiesConverter(g);return c;}

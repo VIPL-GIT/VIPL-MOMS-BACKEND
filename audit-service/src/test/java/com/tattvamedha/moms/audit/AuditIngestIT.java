@@ -67,4 +67,66 @@ class AuditIngestIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].actorName").value("dr.meera"));
     }
+
+    /** Scale update (6 Dec 2026): the cursor feed walks the whole trail newest first, with no gaps or repeats. */
+    @Test
+    void cursorFeedWalksEveryRowOnceNewestFirst() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        UUID hospital = UUID.randomUUID();
+        UUID patient = UUID.randomUUID();
+        for (int i = 0; i < 7; i++) {
+            // two rows share each time stamp, so the id breaks ties
+            String at = "2026-11-0" + (1 + i / 2) + "T06:00:00Z";
+            String body = """
+                    {"eventId":"%s","sourceService":"healthcare-consumer-service","category":"CLINICAL_ACCESS","action":"PATIENT_VIEWED",
+                     "entityType":"Patient","entityId":"%s","patientId":"%s","actorId":"%s","actorName":"synthetic","occurredAt":"%s"}"""
+                    .formatted(UUID.randomUUID(), patient, patient, UUID.randomUUID(), at);
+            mvc.perform(post("/api/v1/audit/internal/events")
+                            .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE"))
+                                    .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("internal.service"))))
+                            .header("X-Tenant-Id", tenant.toString()).header("X-Hospital-Id", hospital.toString())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+        }
+        var reader = tools.jackson.databind.json.JsonMapper.builder().build();
+        java.util.List<String> seen = new java.util.ArrayList<>();
+        java.util.List<String> times = new java.util.ArrayList<>();
+        String cursor = "";
+        int pages = 0;
+        do {
+            String json = mvc.perform(get("/api/v1/audit/records/feed").param("size", "3").param("cursor", cursor)
+                            .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("organizationId", tenant.toString())
+                                            .claim("hospitalId", hospital.toString()))
+                                    .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("audit.read")))))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var data = reader.readTree(json).path("data");
+            data.path("content").forEach(r -> {
+                seen.add(r.path("id").asString());
+                times.add(r.path("occurredAt").asString());
+            });
+            cursor = data.path("nextCursor").asString("");
+            pages++;
+            assertThat(data.path("hasNext").asBoolean()).isEqualTo(!cursor.isEmpty());
+        } while (!cursor.isEmpty() && pages < 10);
+        assertThat(pages).isEqualTo(3);
+        assertThat(seen).hasSize(7).doesNotHaveDuplicates();
+        assertThat(times).isSortedAccordingTo(java.util.Comparator.reverseOrder());
+
+        // Page-numbered search counts exactly below the cap (10,000) without counting the whole trail.
+        mvc.perform(get("/api/v1/audit/records").param("size", "3").param("page", "1")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("organizationId", tenant.toString())
+                                        .claim("hospitalId", hospital.toString()))
+                                .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("audit.read")))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(7))
+                .andExpect(jsonPath("$.data.totalPages").value(3))
+                .andExpect(jsonPath("$.data.totalCapped").value(false))
+                .andExpect(jsonPath("$.data.content.length()").value(3));
+
+        mvc.perform(get("/api/v1/audit/records/feed").param("cursor", "not-a-cursor")
+                        .with(jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("organizationId", tenant.toString())
+                                        .claim("hospitalId", hospital.toString()))
+                                .authorities(List.of((GrantedAuthority) new SimpleGrantedAuthority("audit.read")))))
+                .andExpect(status().is4xxClientError());
+    }
 }

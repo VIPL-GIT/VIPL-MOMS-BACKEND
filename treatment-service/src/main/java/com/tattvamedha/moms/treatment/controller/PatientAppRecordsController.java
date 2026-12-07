@@ -61,15 +61,22 @@ public class PatientAppRecordsController {
         return ApiResponse.ok(result);
     }
 
-    /** Visit history: date, doctor, type and the follow-up advice given to the patient. Clinical notes stay internal. */
+    /**
+     * Visit history: date, doctor, department, type and the follow-up advice given to the patient. The diagnosis is shown
+     * once the consultation is completed (as on the visit summary): provisional and final diagnoses, never differentials,
+     * entries marked as made in error, or ones replaced by a correction. Clinical notes stay internal.
+     */
     @GetMapping("/api/v1/treatments/me/visits")
     @PreAuthorize("hasAuthority('patient.self.read')")
     public ApiResponse<PageResponse<Map<String, Object>>> visits(@RequestParam(required = false) UUID patientId,
                                                                  @RequestParam(defaultValue = "0") int page,
                                                                  @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(SelfServiceQueries.page(jdbc,
-                "id, hospital_id, patient_id, encounter_number, encounter_type, status, doctor_name, started_at, completed_at, "
-                        + "follow_up_date, follow_up_instructions", "encounters", "status <> 'CANCELLED'",
+                "id, hospital_id, patient_id, encounter_number, encounter_type, status, doctor_name, department_name, started_at, "
+                        + "completed_at, follow_up_date, follow_up_instructions, "
+                        + "CASE WHEN status = 'COMPLETED' THEN (SELECT string_agg(d.description, '; ' ORDER BY d.primary_diagnosis DESC, d.created_at) "
+                        + "FROM diagnoses d WHERE d.encounter_id = encounters.id AND d.status NOT IN ('ENTERED_IN_ERROR', 'SUPERSEDED') "
+                        + "AND d.diagnosis_type <> 'DIFFERENTIAL') END AS diagnosis", "encounters", "status <> 'CANCELLED'",
                 access.select(patientId), "started_at DESC, id", page, size));
     }
 

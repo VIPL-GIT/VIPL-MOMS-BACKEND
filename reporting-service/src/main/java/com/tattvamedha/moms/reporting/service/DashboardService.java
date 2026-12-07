@@ -60,7 +60,13 @@ public class DashboardService {
         var security = SecurityContextHolder.getContext();
         var mdc = MDC.getCopyOfContextMap();
         Map<String, CompletableFuture<Section>> futures = new LinkedHashMap<>();
+        // Revenue figures go only to people with a finance permission (6 Dec 2026): hiding them on screen is not
+        // enough, so the section is not fetched or returned at all otherwise.
+        boolean money = com.tattvamedha.moms.common.security.ActorResolver.current().hasAny("finance.read", "billing.report.read");
         for (Source s : SOURCES) {
+            if ("finance".equals(s.name()) && !money) {
+                continue;
+            }
             futures.put(s.name(), CompletableFuture.supplyAsync(() -> {
                 SecurityContextHolder.setContext(security);
                 if (mdc != null) {

@@ -58,4 +58,23 @@ public class TenantDirectoryController {
         body.put("hasNext", hasNext);
         return body;
     }
+
+    /**
+     * Organisation names for other services (service tokens only; the gateway refuses /api/v1/internal/** from
+     * outside): the patient app shows which organisation each linked or found hospital record belongs to.
+     */
+    @GetMapping("/api/v1/internal/tenants/names")
+    @PreAuthorize("hasAuthority('internal.service')")
+    @Transactional(readOnly = true)
+    public Map<String, Object> names(@RequestParam List<UUID> ids) {
+        List<UUID> distinct = ids.stream().distinct().limit(100).toList();
+        Map<String, Object> names = new LinkedHashMap<>();
+        if (distinct.isEmpty()) {
+            return Map.of("names", names);
+        }
+        String in = String.join(",", java.util.Collections.nCopies(distinct.size(), "?"));
+        jdbc.query("SELECT id, tenant_name FROM tenants WHERE id IN (%s)".formatted(in),
+                rs -> { names.put(rs.getObject(1, UUID.class).toString(), rs.getString(2)); }, distinct.toArray());
+        return Map.of("names", names);
+    }
 }

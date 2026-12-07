@@ -38,6 +38,11 @@ eureka:
     prefer-ip-address: true
 
 moms:
+  # Subscription entitlements (4 Dec 2026): what the organisation's subscription allows. See EntitlementFilter.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    default-feature: PHARMACY
+    category: CARE
   platform:
     enabled: true
     security:

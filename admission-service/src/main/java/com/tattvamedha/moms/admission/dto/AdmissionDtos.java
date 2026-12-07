@@ -128,7 +128,15 @@ public final class AdmissionDtos {
             @Size(max = 4000, message = "Plan must be at most 4000 characters") String plan,
             @Size(max = 2000, message = "Instructions must be at most 2000 characters") String nursingInstructions,
             java.time.Instant nextReviewAt,
-            java.time.Instant startedAt) {
+            java.time.Instant startedAt,
+            /* The id the round workspace gave this round (orders placed in it carry the same id). */
+            UUID roundSessionId) {
+
+        public RoundRequest(UUID doctorId, com.tattvamedha.moms.admission.entity.enums.RoundType roundType, java.time.Instant seenAt,
+                            com.tattvamedha.moms.admission.entity.enums.PatientCondition patientCondition, String complaints, String findings,
+                            String assessment, String plan, String nursingInstructions, java.time.Instant nextReviewAt, java.time.Instant startedAt) {
+            this(doctorId, roundType, seenAt, patientCondition, complaints, findings, assessment, plan, nursingInstructions, nextReviewAt, startedAt, null);
+        }
     }
 
     /** Phase 23: per admission, the last round and the latest nursing observations, for the doctor's ward-round list. */

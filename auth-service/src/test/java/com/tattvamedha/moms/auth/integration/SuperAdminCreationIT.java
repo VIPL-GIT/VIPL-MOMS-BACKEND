@@ -81,7 +81,7 @@ class SuperAdminCreationIT {
                 "username", tsaName, "displayName", "Tenant Owner", "email", tsaName + "@example.org",
                 "mobileNumber", "+9197" + pad(suffix), "organizationId", org, "reason", "new customer"), prime, 201);
         assertThat(tsa.path("accountStatus").asText()).isEqualTo("FIRST_LOGIN_SETUP_REQUIRED");
-        assertThat(tsa.path("primaryHospitalId").isNull()).isTrue();
+        assertThat(tsa.path("primaryHospitalId").isNull() || tsa.path("primaryHospitalId").isMissingNode()).isTrue();
         assertThat(send("GET", "/api/v1/rbac/users/" + tsa.path("id").asText() + "/roles", null, prime, 200).toString())
                 .contains("TENANT_SUPER_ADMIN");
 

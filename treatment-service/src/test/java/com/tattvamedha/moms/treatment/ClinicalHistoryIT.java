@@ -170,7 +170,7 @@ class ClinicalHistoryIT {
                 }
                 previous = at.get(i);
             }
-            cursor = JsonPath.read(p, "$.data.nextCursor");
+            cursor = com.jayway.jsonpath.JsonPath.using(com.jayway.jsonpath.Configuration.defaultConfiguration().addOptions(com.jayway.jsonpath.Option.DEFAULT_PATH_LEAF_TO_NULL)).parse(p).read("$.data.nextCursor"); // left out on the last page
         } while (cursor != null);
         assertThat(seen).hasSize(total);
 
@@ -211,8 +211,11 @@ class ClinicalHistoryIT {
         String admin = mvc.perform(get("/api/v1/treatments/doctors/" + DOCTOR + "/activity?size=50")
                         .with(user(UUID.randomUUID(), "doctor.activity.view")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Object> events = JsonPath.read(admin, "$.data.events[*]");
+        assertThat(events).isNotEmpty();
+        // Empty fields are left out of responses (6 Dec 2026): hidden identity means no patientId at all.
         List<Object> hidden = JsonPath.read(admin, "$.data.events[*].patientId");
-        assertThat(hidden).isNotEmpty().allMatch(java.util.Objects::isNull);
+        assertThat(hidden).allMatch(java.util.Objects::isNull);
         List<Object> hiddenNames = JsonPath.read(admin, "$.data.events[*].patientName");
         assertThat(hiddenNames).allMatch(java.util.Objects::isNull);
 

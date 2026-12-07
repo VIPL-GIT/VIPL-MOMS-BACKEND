@@ -540,6 +540,27 @@ public class PatientServiceImpl implements PatientService {
         }
         patients.save(survivor);
 
+        // 3b. Patient app links: an app account linked to the duplicate keeps seeing this person's records through the
+        // survivor. A link the account already has to the survivor is kept; the duplicate's link is ended.
+        // The kept record already has its own patient's account: a moved "own record" link becomes family member.
+        jdbc.update("""
+                UPDATE patient_app_links l SET relationship = 'GUARDIAN', updated_at = now(), version = version + 1
+                WHERE l.tenant_id = ? AND l.patient_id = ? AND l.status = 'ACTIVE' AND l.relationship = 'SELF'
+                  AND EXISTS (SELECT 1 FROM patient_app_links s WHERE s.patient_id = ? AND s.status = 'ACTIVE' AND s.relationship = 'SELF'
+                              AND s.user_account_id <> l.user_account_id)""", scope.tenantId(), patientId, survivor.getId());
+        int movedAppLinks = jdbc.update("""
+                UPDATE patient_app_links l SET patient_id = ?, updated_at = now(), version = version + 1
+                WHERE l.tenant_id = ? AND l.patient_id = ? AND l.status = 'ACTIVE'
+                  AND NOT EXISTS (SELECT 1 FROM patient_app_links s WHERE s.patient_id = ? AND s.user_account_id = l.user_account_id
+                                  AND s.status = 'ACTIVE')""", survivor.getId(), scope.tenantId(), patientId, survivor.getId());
+        jdbc.update("""
+                UPDATE patient_app_links SET status = 'REVOKED', revoked_at = now(), revoked_reason = 'MERGED_INTO_SURVIVOR',
+                    updated_at = now(), version = version + 1
+                WHERE tenant_id = ? AND patient_id = ? AND status = 'ACTIVE'""", scope.tenantId(), patientId);
+        if (movedAppLinks > 0) {
+            filled.add("appLinks");
+        }
+
         // 4. Retire the duplicate.
         PatientStatus from = source.getStatus();
         source.setStatus(PatientStatus.MERGED);
@@ -561,7 +582,7 @@ public class PatientServiceImpl implements PatientService {
 
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "PATIENT_MERGED",
                 "Patient", patientId, survivor.getId(), "Duplicate " + source.getUhid() + " merged into " + survivor.getUhid()
-                        + " (" + movedRegistrations + " registrations, " + movedContacts + " contacts moved). Reason: " + request.reason());
+                        + " (" + movedRegistrations + " registrations, " + movedContacts + " contacts, " + movedAppLinks + " patient app links moved). Reason: " + request.reason());
         log.warn("Patient merged sourceId={} survivorId={} registrations={} contacts={}", patientId, survivor.getId(),
                 movedRegistrations, movedContacts);
         PatientRegistration survivorHere = registrations

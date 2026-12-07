@@ -30,6 +30,7 @@ public record DoctorRoundResponse(
         boolean recordedOnBehalf,
         Instant confirmedAt,
         Instant startedAt,
+        UUID roundSessionId,
         Instant createdAt,
         Instant updatedAt,
         long version) {

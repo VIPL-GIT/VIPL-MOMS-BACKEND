@@ -43,10 +43,27 @@ public class InternalStaffRecipientsController {
     @GetMapping("/internal/staff-recipients")
     @PreAuthorize("hasAuthority('internal.service')")
     @Transactional(readOnly = true)
-    public Map<String, Object> recipients(@RequestParam UUID tenantId, @RequestParam UUID hospitalId,
+    public Map<String, Object> recipients(@RequestParam UUID tenantId, @RequestParam(required = false) UUID hospitalId,
                                           @RequestParam(required = false) List<UUID> staffIds,
                                           @RequestParam(required = false) String authority) {
         Set<UUID> users = new LinkedHashSet<>();
+        if (hospitalId == null) {
+            // Organisation-wide audience (subscription and licence messages): active users of the organisation who
+            // hold the permission through any current assignment. Named staff need a hospital.
+            if (authority != null && authority.matches("[a-z][a-z0-9_.-]{2,99}")) {
+                users.addAll(jdbc.queryForList("""
+                        SELECT DISTINCT u.id FROM auth_user_accounts u
+                        JOIN auth_user_role_assignments a ON a.user_account_id = u.id
+                        JOIN auth_role_permissions rp ON rp.role_id = a.role_id AND rp.status = 'ACTIVE' AND rp.effect = 'ALLOW'
+                        JOIN auth_permissions p ON p.id = rp.permission_id AND p.status = 'ACTIVE'
+                        WHERE p.code = ? AND u.organization_id = ? AND u.account_status = 'ACTIVE'
+                          AND (u.mobile_access_enabled OR u.web_access_enabled)
+                          AND a.status = 'ACTIVE' AND a.revoked_at IS NULL
+                          AND (a.effective_until IS NULL OR a.effective_until > now())
+                        LIMIT ?""", UUID.class, authority, tenantId, MAX));
+            }
+            return Map.of("userIds", users.stream().limit(MAX).toList());
+        }
         if (staffIds != null && !staffIds.isEmpty()) {
             List<UUID> ids = staffIds.stream().distinct().limit(MAX).toList();
             String in = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));

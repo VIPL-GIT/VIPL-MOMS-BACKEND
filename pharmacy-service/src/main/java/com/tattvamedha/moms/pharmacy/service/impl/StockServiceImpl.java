@@ -51,6 +51,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class StockServiceImpl implements StockService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private final MedicineBatchRepository batches;
     private final StockTransactionRepository ledger;
     private final PharmacyStoreRepository stores;
@@ -291,8 +295,18 @@ public class StockServiceImpl implements StockService {
     }
 
     /** Daily: batches past expiry become unavailable for dispensing (stock retained for physical disposal). */
-    @Override
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.pharmacy.expiry-cron:0 5 0 * * *}", zone = "Asia/Kolkata")
+    public void markExpiredBatchesOnSchedule() {
+        if (jobLock == null) {
+            markExpiredBatches();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("pharmacy.batch-expiry", java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(5), () -> markExpiredBatches());
+    }
+
+    @Override
     @Transactional
     public int markExpiredBatches() {
         int n = batches.markExpired(LocalDate.now());

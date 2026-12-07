@@ -12,10 +12,18 @@ import reactor.core.publisher.Mono;
 public class RateLimitConfig {
 
     @Bean
+    @org.springframework.context.annotation.Primary
     KeyResolver principalOrIpKeyResolver() {
         return exchange -> exchange.getPrincipal()
                 .map(p -> "user:" + p.getName())
                 .switchIfEmpty(Mono.fromSupplier(() -> "ip:" + Optional.ofNullable(exchange.getRequest().getRemoteAddress())
                         .map(InetSocketAddress::getAddress).map(Object::toString).orElse("unknown")));
+    }
+
+    /** Public discovery: always per client IP (anonymous browsing and searching), separate bucket from the default. */
+    @Bean
+    KeyResolver publicDiscoveryKeyResolver() {
+        return exchange -> Mono.just("discovery-ip:" + Optional.ofNullable(exchange.getRequest().getRemoteAddress())
+                .map(InetSocketAddress::getAddress).map(Object::toString).orElse("unknown"));
     }
 }

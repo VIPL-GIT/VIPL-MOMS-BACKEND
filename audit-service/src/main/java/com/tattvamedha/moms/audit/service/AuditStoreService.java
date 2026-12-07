@@ -76,8 +76,51 @@ public class AuditStoreService {
                 Specs.eq("action", action), Specs.eq("patientId", patientId), Specs.eq("actorId", actorId),
                 Specs.eq("entityType", entityType), Specs.eq("entityId", entityId),
                 Specs.instantFrom("occurredAt", from), Specs.instantTo("occurredAt", to));
-        return PageResponse.of(records.findAll(spec, PageRequests.of(page, size, "occurredAt,desc", Set.of("occurredAt"), "occurredAt,desc")),
-                mapper::toResponse);
+        return cappedPage(spec, PageRequests.of(page, size, "occurredAt,desc", Set.of("occurredAt"), "occurredAt,desc"));
+    }
+
+    /**
+     * A page without counting the whole trail (load test, 6 Dec 2026: with 10 lakh rows the exact count made every page
+     * take about 2 seconds). The total is exact up to 10,000 and shown as "10,000+" beyond that.
+     */
+    private PageResponse<AuditRecordResponse> cappedPage(org.springframework.data.jpa.domain.Specification<AuditRecord> spec,
+                                                         org.springframework.data.domain.Pageable pageable) {
+        var slice = records.findBy(spec, q -> q.slice(pageable));
+        int page = pageable.getPageNumber();
+        int size = pageable.getPageSize();
+        long counted;
+        if (!slice.hasNext() && !(slice.isEmpty() && page > 0)) {
+            counted = (long) page * size + slice.getNumberOfElements();
+        } else if (records.findBy(spec, q -> q.slice(org.springframework.data.domain.PageRequest.of((int) PageResponse.COUNT_CAP, 1))).hasContent()) {
+            counted = PageResponse.COUNT_CAP + 1;
+        } else {
+            counted = records.count(spec);
+        }
+        return PageResponse.capped(slice.getContent().stream().map(mapper::toResponse).toList(), page, size, counted);
+    }
+
+    /**
+     * The same search read with a cursor (scale update, 6 Dec 2026): newest first, continuing after the last row of
+     * the previous page, so deep pages cost the same as the first and no total is counted. Uses idx_audit_time.
+     */
+    @Transactional(readOnly = true)
+    public com.tattvamedha.moms.common.api.CursorPage<AuditRecordResponse> feed(AuditCategory category, String action,
+            UUID patientId, UUID actorId, String entityType, UUID entityId, Instant from, Instant to, String cursor, int size) {
+        Scope scope = scopes.hospitalScope();
+        int n = com.tattvamedha.moms.common.api.CursorPage.safeSize(size);
+        var after = com.tattvamedha.moms.common.api.CursorPage.Position.decode(cursor);
+        org.springframework.data.jpa.domain.Specification<AuditRecord> olderThan = after == null ? null : (root, q, cb) -> cb.or(
+                cb.lessThan(root.get("occurredAt"), after.at()),
+                cb.and(cb.equal(root.get("occurredAt"), after.at()), cb.lessThan(root.get("id"), after.id())));
+        var spec = Specs.<AuditRecord>all(Specs.hospital(scope.tenantId(), scope.hospitalId()), Specs.eq("category", category),
+                Specs.eq("action", action), Specs.eq("patientId", patientId), Specs.eq("actorId", actorId),
+                Specs.eq("entityType", entityType), Specs.eq("entityId", entityId),
+                Specs.instantFrom("occurredAt", from), Specs.instantTo("occurredAt", to), olderThan);
+        var sort = org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "occurredAt", "id");
+        java.util.List<AuditRecordResponse> rows = records.findBy(spec, q -> q.sortBy(sort).limit(n + 1).all())
+                .stream().map(mapper::toResponse).toList();
+        return com.tattvamedha.moms.common.api.CursorPage.of(rows, n,
+                r -> new com.tattvamedha.moms.common.api.CursorPage.Position(r.occurredAt(), r.id()));
     }
 
     /** "Who accessed this patient's record?" - clinical access and actions on one patient. */
@@ -85,7 +128,6 @@ public class AuditStoreService {
     public PageResponse<AuditRecordResponse> patientAccessLog(UUID patientId, int page, int size) {
         Scope scope = scopes.hospitalScope();
         var spec = Specs.<AuditRecord>all(Specs.hospital(scope.tenantId(), scope.hospitalId()), Specs.eq("patientId", patientId));
-        return PageResponse.of(records.findAll(spec, PageRequests.of(page, size, "occurredAt,desc", Set.of("occurredAt"), "occurredAt,desc")),
-                mapper::toResponse);
+        return cappedPage(spec, PageRequests.of(page, size, "occurredAt,desc", Set.of("occurredAt"), "occurredAt,desc"));
     }
 }

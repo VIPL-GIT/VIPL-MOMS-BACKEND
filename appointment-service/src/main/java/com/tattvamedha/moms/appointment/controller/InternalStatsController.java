@@ -46,6 +46,8 @@ public class InternalStatsController {
         stats.put("completedToday", jdbc.queryForObject("select count(*) from appointments where tenant_id=? and hospital_id=? and appointment_date = ? and status = 'COMPLETED'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), java.sql.Date.valueOf(day)));
         stats.put("noShowToday", jdbc.queryForObject("select count(*) from appointments where tenant_id=? and hospital_id=? and appointment_date = ? and status = 'NO_SHOW'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), java.sql.Date.valueOf(day)));
         stats.put("cancelledToday", jdbc.queryForObject("select count(*) from appointments where tenant_id=? and hospital_id=? and appointment_date = ? and status = 'CANCELLED'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), java.sql.Date.valueOf(day)));
+        stats.put("bookedToday", jdbc.queryForObject("select count(*) from appointments where tenant_id=? and hospital_id=? and appointment_date = ? and status = 'BOOKED'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), java.sql.Date.valueOf(day)));
+        stats.put("pendingPaymentToday", jdbc.queryForObject("select count(*) from appointments where tenant_id=? and hospital_id=? and appointment_date = ? and status = 'PENDING_PAYMENT'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), java.sql.Date.valueOf(day)));
         return ApiResponse.ok(stats);
     }
 }

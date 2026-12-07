@@ -37,6 +37,19 @@ public class AuditController {
         return ApiResponse.ok(service.search(category, action, patientId, actorId, entityType, entityId, from, to, page, size));
     }
 
+    @GetMapping("/records/feed")
+    @Operation(summary = "Search the audit trail page by page with a cursor (no total; fast at any depth)")
+    @PreAuthorize("hasAuthority('audit.read')")
+    public ApiResponse<com.tattvamedha.moms.common.api.CursorPage<AuditRecordResponse>> feed(
+            @RequestParam(required = false) AuditCategory category, @RequestParam(required = false) String action,
+            @RequestParam(required = false) UUID patientId, @RequestParam(required = false) UUID actorId,
+            @RequestParam(required = false) String entityType, @RequestParam(required = false) UUID entityId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "50") int size) {
+        return ApiResponse.ok(service.feed(category, action, patientId, actorId, entityType, entityId, from, to, cursor, size));
+    }
+
     @GetMapping("/patients/{patientId}/access-log")
     @Operation(summary = "Who accessed or acted on this patient's records")
     @PreAuthorize("hasAnyAuthority('audit.read', 'audit.patient-access.read')")

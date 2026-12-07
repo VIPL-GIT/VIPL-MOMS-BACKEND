@@ -87,6 +87,8 @@ class LargeResponseProxyTest {
     static void route(DynamicPropertyRegistry registry) {
         String p = "spring.cloud.gateway.server.webflux.routes[0].";
         registry.add(p + "id", () -> "big");
+        registry.add("moms.security.jwt.public-jwks", () -> new com.nimbusds.jose.jwk.JWKSet(SIGNING.toPublicJWK()).toString());
+        registry.add("moms.security.jwt.jwks-uri", () -> "");
         registry.add(p + "uri", () -> "http://127.0.0.1:" + DOWNSTREAM.getAddress().getPort());
         registry.add(p + "predicates[0]", () -> "Path=/api/v1/access/roles,/api/v1/departments");
         registry.add("moms.security.session-check.auth-service-url", () -> "http://127.0.0.1:" + DOWNSTREAM.getAddress().getPort());
@@ -105,7 +107,18 @@ class LargeResponseProxyTest {
     @LocalServerPort
     int port;
 
-    /** Signed like the auth service's access tokens (HS256, shared development secret, with a session ID). */
+    /** Test-only RSA key standing in for auth-service's signing key (6 Dec 2026: user tokens are RS256). */
+    static final com.nimbusds.jose.jwk.RSAKey SIGNING;
+
+    static {
+        try {
+            SIGNING = new com.nimbusds.jose.jwk.gen.RSAKeyGenerator(2048).keyID("gw-test").generate();
+        } catch (com.nimbusds.jose.JOSEException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Signed like the auth service's access tokens (RS256, issuer and audience, with a session ID). */
     static String token() throws Exception {
         return token(java.util.UUID.randomUUID().toString(), 0);
     }
@@ -113,6 +126,7 @@ class LargeResponseProxyTest {
     static String token(String sessionId, int variant) throws Exception {
         com.nimbusds.jwt.JWTClaimsSet claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
                 .subject(java.util.UUID.randomUUID().toString())
+                .issuer("moms-auth-service").audience("moms-platform")
                 .claim("sessionId", sessionId)
                 .jwtID(java.util.UUID.randomUUID().toString())
                 .claim("variant", variant)
@@ -120,9 +134,8 @@ class LargeResponseProxyTest {
                 .expirationTime(new java.util.Date(System.currentTimeMillis() + 600_000))
                 .build();
         com.nimbusds.jwt.SignedJWT jwt = new com.nimbusds.jwt.SignedJWT(
-                new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256), claims);
-        jwt.sign(new com.nimbusds.jose.crypto.MACSigner(
-                "MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes".getBytes(StandardCharsets.UTF_8)));
+                new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.RS256).keyID(SIGNING.getKeyID()).build(), claims);
+        jwt.sign(new com.nimbusds.jose.crypto.RSASSASigner(SIGNING));
         return jwt.serialize();
     }
 
@@ -182,6 +195,12 @@ class LargeResponseProxyTest {
             assertThat(r.statusCode()).isEqualTo(200);
             assertThat(r.body()).isEqualTo(BODY);
             assertThat(HITS.get()).isEqualTo(1);
+            // Security headers are present exactly once (6 Dec 2026).
+            for (String h : java.util.List.of("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
+                    "Content-Security-Policy", "Permissions-Policy")) {
+                assertThat(r.headers().allValues(h)).as(h).hasSize(1);
+            }
+            assertThat(r.headers().firstValue("Referrer-Policy")).hasValue("no-referrer");
         }
     }
 }

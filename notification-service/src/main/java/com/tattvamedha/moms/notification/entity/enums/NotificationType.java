@@ -17,6 +17,16 @@ public enum NotificationType {
     PAYMENT_RECEIPT("PAYMENT_RECEIPT", false),
     EMERGENCY_ALERT("EMERGENCY_ALERT", true),
     PATIENT_LINK_OTP("PATIENT_LINK_OTP", true),
+    // Safety notice to the hospital record's own mobile/email when the record is linked to a patient app account.
+    PATIENT_APP_LINKED("PATIENT_APP_LINKED", true),
+    // Patient app (5 Dec 2026): a visit or discharge summary is ready; a hospital stay began or ended. In-app messages
+    // name the patient (a family account can tell who it is about); push text never does.
+    RECORD_SUMMARY_READY("RECORD_SUMMARY_READY", false),
+    ADMISSION_UPDATE("ADMISSION_UPDATE", false),
+    // Front desk: "your hospital record is ready, see it in the Swastya app".
+    PATIENT_APP_INVITATION("PATIENT_APP_INVITATION", false),
+    // Organisation subscription and hospital licence messages (tenant-service). Account messages: always sent.
+    SUBSCRIPTION_NOTICE("SUBSCRIPTION_NOTICE", true),
     SECURITY_ALERT("AUTH_SECURITY_ALERT_IN_APP", true),
     CONTACT_CHANGED("AUTH_CONTACT_CHANGED_IN_APP", true),
     NEW_LOGIN("AUTH_NEW_LOGIN_IN_APP", true),

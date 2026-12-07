@@ -38,6 +38,12 @@ eureka:
     prefer-ip-address: true
 
 moms:
+  # Subscription entitlements (4 Dec 2026): what the organisation's subscription allows. See EntitlementFilter.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    default-feature: INVENTORY
+    category: CARE
+    rules: /api/v1/inventory/purchase-orders/**=INVENTORY:ADMIN,/api/v1/inventory/requisitions/**=INVENTORY:ADMIN,/api/v1/inventory/suppliers/**=INVENTORY:ADMIN,/api/v1/inventory/settings/**=INVENTORY:ADMIN,/api/v1/inventory/assets/**=INVENTORY:ADMIN,/api/v1/inventory/maintenance/**=INVENTORY:ADMIN
   platform:
     enabled: true
     security:

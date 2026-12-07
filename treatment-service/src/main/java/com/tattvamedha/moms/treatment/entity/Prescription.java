@@ -59,4 +59,8 @@ public class Prescription extends HospitalScopedEntity {
     /** Phase 25: the admission problem this prescription treats. */
     @Column(name = "problem_id")
     private UUID problemId;
+
+    /** The ward round in which the doctor issued this prescription (same id as on the round note). */
+    @Column(name = "round_session_id", updatable = false)
+    private java.util.UUID roundSessionId;
 }

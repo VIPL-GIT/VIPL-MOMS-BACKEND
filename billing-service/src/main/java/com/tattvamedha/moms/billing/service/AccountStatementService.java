@@ -229,7 +229,9 @@ public class AccountStatementService {
         checks.add(new Check("DISCOUNT_APPROVALS", !pendingDiscount, pendingDiscount ? "A discount is waiting for approval" : "No discount waiting"));
         boolean depositUsable = depBalance.signum() > 0 && due.signum() > 0;
         checks.add(new Check("DEPOSITS_APPLIED", !depositUsable, depositUsable ? "Apply the available deposit to the bill" : "Deposits applied"));
-        checks.add(new Check("PATIENT_BALANCE", due.signum() == 0, due.signum() == 0 ? "Patient's share fully paid" : "Patient still owes " + due.toPlainString()));
+        boolean nothingInvoicedYet = unbilled.add(drafts).signum() > 0;
+        checks.add(new Check("PATIENT_BALANCE", due.signum() == 0, due.signum() != 0 ? "Patient still owes " + due.toPlainString()
+                : nothingInvoicedYet ? "Nothing owed on issued invoices yet (charges still to be invoiced)" : "Patient's share fully paid"));
         BigDecimal leftover = depBalance.add(refundable).subtract(openRefunds);
         checks.add(new Check("REFUNDS", leftover.signum() <= 0, leftover.signum() <= 0 ? "No money left to refund"
                 : "Refund or retain the patient's credit of " + leftover.toPlainString() + " (request a refund)"));

@@ -32,6 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class InventoryAlertService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(InventoryAlertService.class);
 
     private final StockBalanceRepository balances;
@@ -79,7 +83,17 @@ public class InventoryAlertService {
     }
 
     /** Daily summary of expired and soon-expiring stock, one per hospital. */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.inventory.alerts.expiry-cron:0 15 7 * * *}")
+    public void expirySweepOnSchedule() {
+        if (jobLock == null) {
+            expirySweep();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("inventory.expiry-alerts", java.time.Duration.ofHours(1), java.time.Duration.ofMinutes(10), () -> expirySweep());
+    }
+
     @Transactional
     public int expirySweep() {
         if (!enabled || publisher == null) {

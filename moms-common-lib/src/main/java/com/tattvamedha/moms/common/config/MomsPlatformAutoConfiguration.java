@@ -85,7 +85,8 @@ public class MomsPlatformAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(SecurityFilterChain.class)
     SecurityFilterChain momsSecurityFilterChain(HttpSecurity http, JwtAuthenticationConverter converter,
-            @Value("${moms.platform.security.public-api-docs:false}") boolean publicDocs) throws Exception {
+            @Value("${moms.platform.security.public-api-docs:false}") boolean publicDocs,
+            @Value("${moms.platform.security.public-get-paths:}") String[] publicGetPaths) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -94,6 +95,13 @@ public class MomsPlatformAutoConfiguration {
                     auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                     if (publicDocs) {
                         auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
+                    // Read-only public endpoints a service declares (e.g. public healthcare discovery). GET only;
+                    // every other method on these paths still needs a valid token.
+                    String[] open = java.util.Arrays.stream(publicGetPaths == null ? new String[0] : publicGetPaths)
+                            .map(String::trim).filter(p -> !p.isEmpty()).toArray(String[]::new);
+                    if (open.length > 0) {
+                        auth.requestMatchers(HttpMethod.GET, open).permitAll();
                     }
                     auth.anyRequest().authenticated();
                 })
@@ -107,22 +115,21 @@ public class MomsPlatformAutoConfiguration {
                 .build();
     }
 
+    /**
+     * User tokens are RS256 (auth-service's private key, verified with its public keys); the shared secret only
+     * verifies service tokens limited to {@code internal.service}. See {@link com.tattvamedha.moms.common.security.jwt.PlatformJwtDecoders}.
+     */
     @Bean
     @ConditionalOnMissingBean
     JwtDecoder momsJwtDecoder(@Value("${moms.security.jwt-secret}") String secret,
                               @Value("${moms.security.jwt-issuer:moms-auth-service}") String issuer,
-                              @Value("${moms.platform.security.audience:moms-platform}") String audience) {
+                              @Value("${moms.platform.security.audience:moms-platform}") String audience,
+                              @Value("${moms.security.jwt.legacy-user-hs256:false}") boolean legacyUserHs256,
+                              com.tattvamedha.moms.common.security.jwt.PlatformJwtKeys keys) {
         if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
             throw new IllegalStateException("moms.security.jwt-secret must be at least 32 bytes");
         }
-        var key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(issuer),
-                (Jwt jwt) -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
-                        ? OAuth2TokenValidatorResult.success()
-                        : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Required audience is missing", null))));
-        return decoder;
+        return com.tattvamedha.moms.common.security.jwt.PlatformJwtDecoders.create(keys, secret, issuer, audience, legacyUserHs256);
     }
 
     @Bean

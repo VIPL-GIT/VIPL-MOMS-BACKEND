@@ -49,11 +49,24 @@ public class ResultReviewService {
     public record Investigation(UUID orderId, String orderNumber, String orderType, String serviceName, String priority, String status,
                                 UUID orderedBy, String orderedByName, String orderingDepartment, Instant orderedAt, Instant completedAt,
                                 String resultSummary, UUID problemId, String problem, String duplicateReason, UUID encounterId,
-                                List<Acknowledgment> acknowledgments, boolean awaitingMyAcknowledgment) {
+                                List<Acknowledgment> acknowledgments, boolean awaitingMyAcknowledgment,
+                                /* The performing department's own step (lab: SAMPLE_COLLECTED, RECEIVED, RESULT_ENTERED...;
+                                   radiology: SCHEDULED, PERFORMED, REPORTED...; procedures: PERFORMED, REPORTED...). */
+                                String departmentStatus, Instant departmentStatusAt, UUID roundSessionId, String orderedByDepartment) {
     }
 
     @Transactional(readOnly = true)
     public List<Investigation> forAdmission(UUID admissionId, String type, UUID orderedBy, boolean awaitingMine) {
+        return forAdmission(admissionId, type, orderedBy, awaitingMine, null, null, null, null);
+    }
+
+    /**
+     * Every clinical order of the admission, from every treating doctor. Filters (all optional): order type, ordering
+     * doctor, status group (PENDING = ordered, IN_PROGRESS, DONE = completed/released, CANCELLED), date range, round.
+     */
+    @Transactional(readOnly = true)
+    public List<Investigation> forAdmission(UUID admissionId, String type, UUID orderedBy, boolean awaitingMine, String statusGroup,
+                                            java.time.LocalDate from, java.time.LocalDate to, UUID roundSessionId) {
         Scope scope = scopes.hospitalScope();
         Access a = access.requireRead(scope, admissionId);
         UUID me = scope.actor().staffId();
@@ -62,9 +75,11 @@ public class ResultReviewService {
         StringBuilder sql = new StringBuilder("""
                 SELECT o.id, o.order_number, o.order_type, o.service_name, o.priority, o.status, o.ordered_by,
                        coalesce(o.ordered_by_name, e.doctor_name), e.department_name, o.ordered_at, o.completed_at, o.result_summary,
-                       o.problem_id, p.description, o.duplicate_reason, e.id
+                       o.problem_id, p.description, o.duplicate_reason, e.id,
+                       coalesce(o.department_status, ps.status), coalesce(o.department_status_at, ps.updated_at), o.round_session_id
                 FROM clinical_orders o JOIN encounters e ON e.id = o.encounter_id
                 LEFT JOIN admission_problems p ON p.id = o.problem_id
+                LEFT JOIN procedure_studies ps ON ps.clinical_order_id = o.id AND o.order_type = 'PROCEDURE'
                 WHERE o.tenant_id = ? AND o.hospital_id = ? AND e.admission_id = ?""");
         if (type != null && !type.isBlank()) {
             sql.append(" AND o.order_type = ?");
@@ -73,6 +88,29 @@ public class ResultReviewService {
         if (orderedBy != null) {
             sql.append(" AND o.ordered_by = ?");
             args.add(orderedBy);
+        }
+        if (statusGroup != null && !statusGroup.isBlank()) {
+            switch (statusGroup.trim().toUpperCase(java.util.Locale.ROOT)) {
+                case "PENDING" -> sql.append(" AND o.status = 'ORDERED'");
+                case "IN_PROGRESS" -> sql.append(" AND o.status = 'IN_PROGRESS'");
+                case "DONE" -> sql.append(" AND o.status = 'COMPLETED'");
+                case "CANCELLED" -> sql.append(" AND o.status = 'CANCELLED'");
+                case "OPEN" -> sql.append(" AND o.status IN ('ORDERED', 'IN_PROGRESS')");
+                default -> throw new com.tattvamedha.moms.common.exception.BusinessRuleException("STATUS_FILTER_INVALID",
+                        "Status filter must be PENDING, IN_PROGRESS, DONE, CANCELLED or OPEN.");
+            }
+        }
+        if (from != null) {
+            sql.append(" AND o.ordered_at >= ?");
+            args.add(java.sql.Timestamp.from(from.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant()));
+        }
+        if (to != null) {
+            sql.append(" AND o.ordered_at < ?");
+            args.add(java.sql.Timestamp.from(to.plusDays(1).atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant()));
+        }
+        if (roundSessionId != null) {
+            sql.append(" AND o.round_session_id = ?");
+            args.add(roundSessionId);
         }
         sql.append(" ORDER BY o.ordered_at DESC LIMIT 500");
         Map<UUID, List<Acknowledgment>> acks = new LinkedHashMap<>();
@@ -92,7 +130,8 @@ public class ResultReviewService {
             boolean awaiting = resulted && mine && k.stream().noneMatch(x -> me.equals(x.staffId()));
             return new Investigation(id, rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), by,
                     rs.getString(8), rs.getString(9), ts(rs.getTimestamp(10)), ts(rs.getTimestamp(11)), rs.getString(12),
-                    rs.getObject(13, UUID.class), rs.getString(14), rs.getString(15), rs.getObject(16, UUID.class), k, awaiting);
+                    rs.getObject(13, UUID.class), rs.getString(14), rs.getString(15), rs.getObject(16, UUID.class), k, awaiting,
+                    rs.getString(17), ts(rs.getTimestamp(18)), rs.getObject(19, UUID.class), rs.getString(9));
         }, args.toArray());
         return awaitingMine ? out.stream().filter(Investigation::awaitingMyAcknowledgment).toList() : out;
     }

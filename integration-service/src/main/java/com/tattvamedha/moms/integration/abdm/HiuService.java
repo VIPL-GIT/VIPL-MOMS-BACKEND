@@ -46,6 +46,10 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class HiuService {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(HiuService.class);
     public static final String PROVENANCE = "Source: ABDM — External Healthcare Provider";
     static final Set<String> HI_TYPES = Set.of("OPConsultation", "Prescription", "DiagnosticReport", "DischargeSummary",
@@ -304,7 +308,17 @@ public class HiuService {
     }
 
     /** Expired artefacts: status EXPIRED and stored content erased. Runs on every read and hourly. */
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(fixedDelayString = "${moms.abdm.consent-sweep-ms:3600000}", initialDelay = 120000)
+    public void enforceExpiryOnSchedule() {
+        if (jobLock == null) {
+            enforceExpiry();
+            return;
+        }
+        jobLock.runExclusiveInTransaction("abdm.consent-expiry", java.time.Duration.ofMinutes(30), java.time.Duration.ofMinutes(1), () -> enforceExpiry());
+    }
+
     @Transactional
     public void enforceExpiry() {
         List<UUID> expired = jdbc.queryForList(

@@ -2,9 +2,8 @@
   <configuration default="false" name="notification-service :8098" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" folderName="2. Platform">
     <option name="ACTIVE_PROFILES" value="local" />
     <envs>
+      <env name="LOGGING_FILE_NAME" value="C:/Users/siara/Desktop/swastya/MOMS/logs/notification-service.log" />
       <env name="MOMS_ENVIRONMENT" value="local" />
-      <env name="MAIL_USERNAME" value="siaramayodya@gmail.com" />
-      <env name="MAIL_PASSWORD" value="gcqysxkutotepvpd" />
       <env name="EUREKA_URL" value="http://localhost:8761/eureka/" />
     </envs>
     <module name="notification-service" />

@@ -19,6 +19,17 @@ class TemplateRendererTest {
         assertEquals("<p>&lt;script&gt;</p>",
                 renderer.render("<p>{{name}}</p>", Map.of("name", "<script>"), TemplateContentType.HTML));
     }
+    /** Optional sections name the patient and the doctor when the sender provides them (local QA 5 Dec 2026). */
+    @Test void optionalSectionsAppearOnlyWithAllTheirVariables() {
+        String t = "Reminder[[ for {{patientName}}]]: appointment[[ with {{doctorName}}]] on {{appointmentDate}}.";
+        assertEquals("Reminder for QA Aarav Childtest: appointment with QA Doctor One on 12 Dec 2026.",
+                renderer.render(t, Map.of("patientName", "QA Aarav Childtest", "doctorName", "QA Doctor One", "appointmentDate", "12 Dec 2026"), TemplateContentType.TEXT));
+        assertEquals("Reminder: appointment on 12 Dec 2026.",
+                renderer.render(t, Map.of("appointmentDate", "12 Dec 2026", "doctorName", " "), TemplateContentType.TEXT));
+        // Outside a section a missing variable is still an error.
+        assertThrows(com.tattvamedha.moms.notification.exception.NotificationValidationException.class,
+                () -> renderer.render(t, Map.of("patientName", "A"), TemplateContentType.TEXT));
+    }
     @Test void rejectsMissingVariables() {
         assertThrows(NotificationValidationException.class,
                 () -> renderer.render("OTP {{otp}}", Map.of(), TemplateContentType.TEXT));

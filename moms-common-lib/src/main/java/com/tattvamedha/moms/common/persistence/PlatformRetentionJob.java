@@ -24,6 +24,10 @@ import org.springframework.scheduling.annotation.Scheduled;
  */
 public class PlatformRetentionJob {
 
+    /** One instance at a time for scheduled jobs (absent in plain unit tests). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.common.scheduling.ClusterJobLock jobLock;
+
     private static final Logger log = LoggerFactory.getLogger(PlatformRetentionJob.class);
 
     private final JdbcTemplate jdbc;
@@ -40,7 +44,17 @@ public class PlatformRetentionJob {
         this.maxBatches = Math.max(1, maxBatches);
     }
 
+
+    /** Scheduled entry point: runs on one instance at a time when the service is scaled out (scale update, 6 Dec 2026). */
     @Scheduled(cron = "${moms.platform.retention.cron:0 17 * * * *}")
+    public void runOnSchedule() {
+        if (jobLock == null) {
+            run();
+            return;
+        }
+        jobLock.runExclusive("platform.retention", java.time.Duration.ofMinutes(50), java.time.Duration.ofMinutes(5), () -> run());
+    }
+
     public void run() {
         purge(Instant.now());
     }

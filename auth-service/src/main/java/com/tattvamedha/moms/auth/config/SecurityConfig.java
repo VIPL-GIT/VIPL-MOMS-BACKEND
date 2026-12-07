@@ -47,6 +47,7 @@ public class SecurityConfig {
                                 "/api/v1/admin/staff-access/**",
                                 "/actuator/health",
                                 "/actuator/info",
+                                "/.well-known/jwks.json",
                                 "/error")
                         .permitAll()
                         .anyRequest().authenticated())

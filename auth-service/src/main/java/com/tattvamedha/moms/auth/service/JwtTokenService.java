@@ -11,7 +11,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -118,7 +118,7 @@ public class JwtTokenService {
         }
 
         JwsHeader headers =
-                JwsHeader.with(MacAlgorithm.HS256)
+                JwsHeader.with(SignatureAlgorithm.RS256)
                         .type("JWT")
                         .build();
 

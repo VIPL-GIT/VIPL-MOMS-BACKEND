@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -108,6 +109,41 @@ class LabWorkflowIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.results.length()").value(3))
                 .andExpect(jsonPath("$.data.results[2].flag").value("HIGH"));
+
+        // Report verification setting: two people by default ...
+        String settings = "/api/v1/laboratory/settings/report-verification";
+        mvc.perform(get(settings).with(user(TECHNICIAN, "laboratory.read")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.secondPersonRequired").value(true))
+                .andExpect(jsonPath("$.data.configured").value(false));
+        mvc.perform(post("/api/v1/laboratory/orders/" + orderId + "/verify").with(user(TECHNICIAN, "laboratory.result.verify")))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_VERIFICATION_NOT_ALLOWED"));
+        // ... only the hospital setting permission changes it, and a reason is required ...
+        mvc.perform(put(settings).with(user(TECHNICIAN, "laboratory.result.verify")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"Single pathologist at night\"}"))
+                .andExpect(status().isForbidden());
+        UUID admin = UUID.randomUUID();
+        mvc.perform(put(settings).with(user(admin, "hospital.report-verification.manage")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        try {
+            mvc.perform(put(settings).with(user(admin, "hospital.report-verification.manage")).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"secondPersonRequired\":false,\"reason\":\"Single pathologist at night\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.secondPersonRequired").value(false))
+                    .andExpect(jsonPath("$.data.configured").value(true))
+                    .andExpect(jsonPath("$.data.reason").value("Single pathologist at night"));
+            // ... then the person who entered the results may verify them, and the audit trail says so.
+            mvc.perform(post("/api/v1/laboratory/orders/" + orderId + "/verify").with(user(TECHNICIAN, "laboratory.result.verify")))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.released").value(true));
+            assertThat(jdbc.queryForObject("select count(*) from outbox_events where payload::text like '%LAB_RESULTS_VERIFIED%' "
+                    + "and payload::text like '%entered and verified by the same person%'", Integer.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("select count(*) from outbox_events where payload::text like '%REPORT_VERIFICATION_SETTING_CHANGED%' "
+                    + "and payload::text like '%two people -> one person%'", Integer.class)).isEqualTo(1);
+        } finally {
+            // Back to the default for the other tests of this hospital.
+            mvc.perform(put(settings).with(user(admin, "hospital.report-verification.manage")).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"secondPersonRequired\":true,\"reason\":\"Second pathologist available again\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.secondPersonRequired").value(true));
+        }
     }
 
     @Test
@@ -218,6 +254,14 @@ class LabWorkflowIT {
                 "select payload->>'resultSummary' from outbox_events where destination_service='treatment-service' and payload->>'status'='COMPLETED' and payload->>'clinicalOrderId' = ?",
                 String.class, clinicalOrder.toString());
         assertThat(completion).contains("CRITICAL VALUE");
+        // IPD ward round: each laboratory step reaches the ordering doctor's list (sample collected, received, result
+        // entered awaiting verification, verified), each with its own time.
+        java.util.List<String> steps = jdbc.queryForList(
+                "select payload->>'departmentStatus' from outbox_events where destination_service='treatment-service' and payload->>'clinicalOrderId' = ? order by created_at",
+                String.class, clinicalOrder.toString());
+        assertThat(steps).contains("SAMPLE_COLLECTED", "RECEIVED", "AWAITING_VERIFICATION", "VERIFIED");
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where destination_service='treatment-service' and payload->>'clinicalOrderId' = ? and payload->>'at' is null",
+                Integer.class, clinicalOrder.toString())).isZero();
 
         // Phase 10: collection and the verified result are in the patient's history, linked to the encounter.
         String patient = jdbc.queryForObject("select patient_id::text from lab_orders where id = ?::uuid", String.class, orderId);

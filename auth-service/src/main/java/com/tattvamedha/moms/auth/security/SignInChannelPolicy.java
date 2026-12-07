@@ -16,7 +16,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * <ul>
  *   <li>Web portal: platform administrators, and staff whose "Web portal" access is on.</li>
  *   <li>MOMS Staff: staff whose "Mobile app" access is on.</li>
- *   <li>Swastya: patients (healthcare consumers).</li>
+ *   <li>Swastya (app) and Swastya Web (the patient area of the web portal): patients, with the same account.</li>
  * </ul>
  * Requests without the header (scripts, integration tests, older app builds) are not channel-checked. This is a
  * product rule, not the security boundary: what a token may do is still decided by its permissions.
@@ -26,7 +26,7 @@ public class SignInChannelPolicy {
 
     public static final String HEADER = "X-Client-Application";
 
-    public enum Channel { WEB_PORTAL, STAFF_APP, PATIENT_APP, UNSPECIFIED }
+    public enum Channel { WEB_PORTAL, STAFF_APP, PATIENT_APP, PATIENT_WEB, UNSPECIFIED }
 
     public Channel currentChannel() {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
@@ -42,6 +42,7 @@ public class SignInChannelPolicy {
         if (value.equals("moms web portal") || value.equals("web-portal")) return Channel.WEB_PORTAL;
         if (value.equals("moms staff") || value.equals("staff-app")) return Channel.STAFF_APP;
         if (value.equals("swastya") || value.equals("patient-app")) return Channel.PATIENT_APP;
+        if (value.equals("swastya web") || value.equals("patient-web")) return Channel.PATIENT_WEB;
         return Channel.UNSPECIFIED;
     }
 
@@ -74,7 +75,7 @@ public class SignInChannelPolicy {
                     refuse("The MOMS Staff app is for hospital staff. Please use the web portal.");
                 }
             }
-            case PATIENT_APP -> {
+            case PATIENT_APP, PATIENT_WEB -> {
                 if (type != UserType.HEALTHCARE_USER_CONSUMER) {
                     refuse("The Swastya app is for patients. Staff sign in to the MOMS Staff app or the web portal.");
                 }

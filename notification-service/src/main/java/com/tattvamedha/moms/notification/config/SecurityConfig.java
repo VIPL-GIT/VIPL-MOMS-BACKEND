@@ -42,22 +42,14 @@ public class SecurityConfig {
     JwtDecoder jwtDecoder(
             @Value("${moms.security.jwt-secret}") String secret,
             @Value("${moms.security.jwt-issuer:moms-auth-service}") String issuer,
-            @Value("${moms.security.jwt-audience:notification-service}") String audience) {
+            @Value("${moms.security.jwt-audience:notification-service}") String audience,
+            @Value("${moms.security.jwt.legacy-user-hs256:false}") boolean legacyUserHs256,
+            com.tattvamedha.moms.common.security.jwt.PlatformJwtKeys keys) {
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
             throw new IllegalStateException("moms.security.jwt-secret must contain at least 32 bytes");
         }
-        var key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
-                .macAlgorithm(MacAlgorithm.HS256)
-                .build();
-        OAuth2TokenValidator<Jwt> issuerValidator =
-                JwtValidators.createDefaultWithIssuer(issuer);
-        OAuth2TokenValidator<Jwt> audienceValidator =
-                new JwtClaimValidator<List<String>>(
-                        "aud", values -> values != null && values.contains(audience));
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                issuerValidator, audienceValidator));
-        return decoder;
+        // User tokens and auth-service's notification tokens: RS256. Shared key: service tokens with internal.service only.
+        return com.tattvamedha.moms.common.security.jwt.PlatformJwtDecoders.create(keys, secret, issuer, audience, legacyUserHs256);
     }
 
     @Bean

@@ -90,6 +90,8 @@ spring:
           # one Access-Control-Allow-Origin / Credentials value.
           default-filters:
             - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin, RETAIN_FIRST
+            # A service and the gateway may both send these; keep one of each (6 Dec 2026).
+            - DedupeResponseHeader=X-Content-Type-Options X-Frame-Options X-XSS-Protection Referrer-Policy Content-Security-Policy Permissions-Policy Strict-Transport-Security, RETAIN_FIRST
             # Per-user (or per-IP when anonymous) token bucket. Tune with env; Redis outage fails open.
             - name: RequestRateLimiter
               args:
@@ -116,6 +118,25 @@ spring:
           routes:
 
             # =====================================================
+            # PUBLIC HEALTHCARE DISCOVERY (read-only, no sign-in)
+            # =====================================================
+            # Must stay ABOVE the auth-service route, which owns the rest of /api/v1/public/**.
+            # Anonymous visitors get a tighter per-IP budget on top of the default limiter.
+            - id: healthcare-discovery
+              uri: lb://healthcare-consumer-service
+              predicates:
+                - Path=/api/v1/public/discovery/**
+                - Method=GET
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@publicDiscoveryKeyResolver}"
+                    redis-rate-limiter.replenishRate: ${MOMS_DISCOVERY_RATE_LIMIT_PER_SECOND:10}
+                    redis-rate-limiter.burstCapacity: ${MOMS_DISCOVERY_RATE_LIMIT_BURST:40}
+                    redis-rate-limiter.requestedTokens: 1
+
+
+            # =====================================================
             # AUTH SERVICE
             # =====================================================
             - id: auth-service
@@ -130,7 +151,8 @@ spring:
             - id: tenant-service
               uri: lb://tenant-service
               predicates:
-                - Path=/api/tenants/**,/api/v1/tenants/**
+                # /api/v1/licensing added 6 Dec 2026: organisation subscription, licence status banner and platform licensing
+                - Path=/api/tenants/**,/api/v1/tenants/**,/api/v1/licensing/**
 
 
             # =====================================================
@@ -323,7 +345,7 @@ spring:
             - id: reporting-service
               uri: lb://reporting-service
               predicates:
-                - Path=/api/reports/**,/api/v1/reports/**
+                - Path=/api/reports/**,/api/v1/reports/**,/api/v1/dashboard/**
 
 
             # =====================================================
@@ -392,6 +414,10 @@ moms:
 
       # Healthcare consumer public registration
       - /api/v1/public/healthcare-consumers/registration/**
+
+      # Public healthcare discovery: published hospitals, doctors, services and free slots (GET only;
+      # the route above accepts only GET). Booking still needs a signed-in patient account.
+      - /api/v1/public/discovery/**
 
       # OTP authentication
       - /api/v1/auth/otp/**

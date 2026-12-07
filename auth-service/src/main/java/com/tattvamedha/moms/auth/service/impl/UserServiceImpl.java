@@ -66,11 +66,11 @@ public class UserServiceImpl implements UserService {
         if (users.existsByNormalizedUsername(username)) {
             throw new ConflictException("Username already exists");
         }
-        if (email != null && users.existsByNormalizedEmail(email)) {
-            throw new ConflictException("Email already exists");
+        if (email != null && users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, email)) {
+            throw new ConflictException("Another staff or administrator account already uses this email");
         }
-        if (mobile != null && users.existsByNormalizedMobile(mobile)) {
-            throw new ConflictException("Mobile number already exists");
+        if (mobile != null && users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, mobile)) {
+            throw new ConflictException("Another staff or administrator account already uses this mobile number");
         }
         if (email == null && mobile == null) {
             throw new InvalidRequestException("Staff account requires an email or mobile number for OTP activation");
@@ -154,11 +154,11 @@ public class UserServiceImpl implements UserService {
         if (users.existsByNormalizedUsername(username)) {
             throw new ConflictException("Username already exists");
         }
-        if (email != null && users.existsByNormalizedEmail(email)) {
-            throw new ConflictException("Email already exists");
+        if (email != null && users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, email)) {
+            throw new ConflictException("Another staff or administrator account already uses this email");
         }
-        if (mobile != null && users.existsByNormalizedMobile(mobile)) {
-            throw new ConflictException("Mobile number already exists");
+        if (mobile != null && users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, mobile)) {
+            throw new ConflictException("Another staff or administrator account already uses this mobile number");
         }
         Role role = roles.findByCodeIgnoreCase(level.roleCode())
                 .orElseThrow(() -> new InvalidRequestException("The selected role is not available. Refresh the page and try again."));
@@ -211,12 +211,6 @@ public class UserServiceImpl implements UserService {
     public UserResponse get(UUID id) {
         return mapper.toResponse(users.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User account not found")));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<UserResponse> list() {
-        return users.findAll().stream().map(mapper::toResponse).toList();
     }
 
     @Override

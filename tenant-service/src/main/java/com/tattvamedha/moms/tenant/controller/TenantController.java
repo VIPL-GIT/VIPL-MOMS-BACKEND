@@ -21,9 +21,9 @@ public class TenantController {
  public ResponseEntity<TenantResponse> create(@Valid @RequestBody CreateTenantRequest r,Authentication a){
   return ResponseEntity.status(HttpStatus.CREATED).body(service.create(r,actors.resolve(a)));}
  @GetMapping @PreAuthorize("hasAuthority('tenant.read')")
- public Page<TenantResponse> list(@RequestParam(required=false)String search,
+ public com.tattvamedha.moms.common.api.PageResponse<TenantResponse> list(@RequestParam(required=false)String search,
   @RequestParam(required=false)TenantStatus status,@PageableDefault(size=20,sort="tenantName")Pageable p,Authentication a){
-  return service.list(search,status,p,actors.resolve(a));}
+  return com.tattvamedha.moms.common.api.PageResponse.of(service.list(search,status,p,actors.resolve(a)),v->v);}
  @GetMapping("/{id}") @PreAuthorize("hasAuthority('tenant.read')")
  public TenantResponse get(@PathVariable UUID id,Authentication a){return service.get(id,actors.resolve(a));}
  @PutMapping("/{id}") @PreAuthorize("hasAuthority('tenant.update')")

@@ -83,4 +83,15 @@ public class ClinicalOrder extends HospitalScopedEntity {
     /** Phase 25: why a possible repeat of the same test was ordered anyway. */
     @Column(name = "duplicate_reason", length = 500)
     private String duplicateReason;
+
+    /** The performing department's own step (laboratory / radiology), as it last reported it. */
+    @Column(name = "department_status", length = 40)
+    private String departmentStatus;
+
+    @Column(name = "department_status_at")
+    private Instant departmentStatusAt;
+
+    /** The ward round in which the doctor placed this order (same id as on the round note). */
+    @Column(name = "round_session_id")
+    private UUID roundSessionId;
 }

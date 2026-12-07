@@ -79,7 +79,9 @@ public class StaffAccessProvisioningServiceImpl
             // Swasthya HMS clinical / operational roles (auth migration V19).
             "SURGEON", "EMERGENCY_STAFF", "PATHOLOGIST", "RADIOLOGIST", "BILLING_STAFF",
             "BILLING_SUPERVISOR", "FINANCE_STAFF", "INVENTORY_MANAGER", "PROCUREMENT_APPROVER",
-            "MEDICAL_SUPERINTENDENT", "AUDITOR", "INTEGRATION_ADMIN");
+            "MEDICAL_SUPERINTENDENT", "AUDITOR", "INTEGRATION_ADMIN",
+            // Ward nursing (auth migration V37): ward in-charge / nursing supervisor.
+            "SENIOR_NURSE");
 
     private static final Set<String> INVITATION_CHANNELS = Set.of(
             "NONE", "EMAIL", "SMS", "EMAIL_AND_SMS");
@@ -495,17 +497,17 @@ public class StaffAccessProvisioningServiceImpl
         if (normalizedEmail != null) {
             ensureSameOrAvailable(
                     resolved,
-                    users.findByNormalizedEmail(normalizedEmail).orElse(null),
+                    users.findByEmail(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, normalizedEmail).orElse(null),
                     "STAFF_EMAIL_ALREADY_IN_USE",
-                    "Work email is already used by another authentication account",
+                    "Work email is already used by another staff or administrator account",
                     "workEmail");
         }
         if (normalizedMobile != null) {
             ensureSameOrAvailable(
                     resolved,
-                    users.findByNormalizedMobile(normalizedMobile).orElse(null),
+                    users.findByMobile(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, normalizedMobile).orElse(null),
                     "STAFF_MOBILE_ALREADY_IN_USE",
-                    "Mobile number is already used by another authentication account",
+                    "Mobile number is already used by another staff or administrator account",
                     "mobile");
         }
     }

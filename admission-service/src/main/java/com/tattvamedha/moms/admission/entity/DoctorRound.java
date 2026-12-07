@@ -77,4 +77,8 @@ public class DoctorRound extends HospitalScopedEntity {
     /** When the doctor opened the round workspace (null when the round was written without it). */
     @Column(name = "started_at")
     private Instant startedAt;
+
+    /** The id the round workspace gave this round; orders placed during it carry the same id (treatment-service). */
+    @Column(name = "round_session_id", updatable = false)
+    private java.util.UUID roundSessionId;
 }

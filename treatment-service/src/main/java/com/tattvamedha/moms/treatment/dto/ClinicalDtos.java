@@ -101,10 +101,17 @@ public final class ClinicalDtos {
             UUID problemId,
             /* Phase 25: order again although the same test is open or recent on this admission. */
             Boolean confirmDuplicate,
-            @Size(max = 500) String duplicateReason) {
+            @Size(max = 500) String duplicateReason,
+            /* The ward round in which the order is placed (optional; same id is saved on the round note). */
+            UUID roundSessionId) {
 
         public PlaceOrderRequest(OrderType orderType, UUID serviceId, OrderPriority priority, String clinicalNotes) {
-            this(orderType, serviceId, priority, clinicalNotes, null, null, null);
+            this(orderType, serviceId, priority, clinicalNotes, null, null, null, null);
+        }
+
+        public PlaceOrderRequest(OrderType orderType, UUID serviceId, OrderPriority priority, String clinicalNotes, UUID problemId,
+                                 Boolean confirmDuplicate, String duplicateReason) {
+            this(orderType, serviceId, priority, clinicalNotes, problemId, confirmDuplicate, duplicateReason, null);
         }
     }
 
@@ -112,7 +119,12 @@ public final class ClinicalDtos {
     public record PackageOrderRequest(
             @NotNull(message = "Package is required") UUID packageId,
             @NotNull(message = "Priority is required") OrderPriority priority,
-            @Size(max = 1000) String clinicalNotes) {
+            @Size(max = 1000) String clinicalNotes,
+            UUID roundSessionId) {
+
+        public PackageOrderRequest(UUID packageId, OrderPriority priority, String clinicalNotes) {
+            this(packageId, priority, clinicalNotes, null);
+        }
     }
 
     public record PackageOrderResult(UUID packageOrderId, String packageName, java.math.BigDecimal packagePrice,
@@ -148,15 +160,28 @@ public final class ClinicalDtos {
             /* Phase 25: the admission problem treated (optional). */
             UUID problemId,
             /* Phase 25: prescribe although another doctor's active order has the same medicine on this admission. */
-            Boolean confirmDuplicate) {
+            Boolean confirmDuplicate,
+            /* The ward round in which the prescription is issued (optional). */
+            UUID roundSessionId) {
 
         public PrescribeRequest(List<PrescriptionItemInput> items, String notes, String allergyOverrideReason) {
-            this(items, notes, allergyOverrideReason, null, null);
+            this(items, notes, allergyOverrideReason, null, null, null);
+        }
+
+        public PrescribeRequest(List<PrescriptionItemInput> items, String notes, String allergyOverrideReason, UUID problemId,
+                                Boolean confirmDuplicate) {
+            this(items, notes, allergyOverrideReason, problemId, confirmDuplicate, null);
         }
     }
 
     /** Delivered by laboratory / radiology services as the order progresses. */
-    public record OrderStatusEvent(@NotNull UUID clinicalOrderId, @NotBlank String status, @Size(max = 1000) String resultSummary) {
+    public record OrderStatusEvent(@NotNull UUID clinicalOrderId, @NotBlank String status, @Size(max = 1000) String resultSummary,
+                                   /* The department's own step (e.g. SAMPLE_COLLECTED, SCHEDULED) and when it happened. */
+                                   @Size(max = 40) String departmentStatus, java.time.Instant at) {
+
+        public OrderStatusEvent(UUID clinicalOrderId, String status, String resultSummary) {
+            this(clinicalOrderId, status, resultSummary, null, null);
+        }
     }
 
     /** Delivered by pharmacy-service after each dispensing. */

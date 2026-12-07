@@ -38,10 +38,21 @@ eureka:
     prefer-ip-address: true
 
 moms:
+  # Subscription entitlements (4 Dec 2026): what the organisation's subscription allows. See EntitlementFilter.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    default-feature:
+    category: CARE
   platform:
     enabled: true
     security:
       public-api-docs: ${MOMS_PUBLIC_API_DOCS:false}
+      # Public healthcare discovery (read-only, no sign-in): published hospitals, doctors, services and free slots.
+      public-get-paths: /api/v1/public/discovery/**
+  # Public discovery directory snapshot (hospital, department, doctor and service projections), refreshed in the background.
+  discovery:
+    snapshot-ttl: ${MOMS_DISCOVERY_SNAPSHOT_TTL:PT60S}
+    max-results: 50
   identity:
     # AES-GCM + HMAC key material for ABHA identifiers (Phase 22). MUST be overridden in every non-local environment.
     encryption-key: ${MOMS_IDENTITY_ENCRYPTION_KEY:local-dev-only-identity-encryption-key-change-me}

@@ -10,14 +10,33 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
+/**
+ * Fills {{variable}} placeholders; a missing variable is an error. An optional section, written [[ ... ]], is kept only
+ * when every variable inside it is present, so a template can name the patient or the doctor when the sender provides
+ * them and still work for senders that do not (for example "Reminder[[ for {{patientName}}]]: ...").
+ */
 @Component
 public class TemplateRenderer {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*}}" );
+    private static final Pattern OPTIONAL = Pattern.compile("\\[\\[(.*?)]]", Pattern.DOTALL);
 
     public String render(String template, Map<String, Object> variables, TemplateContentType contentType) {
         if (template == null) return null;
         Map<String, Object> safeVariables = variables == null ? Map.of() : variables;
-        Matcher matcher = PLACEHOLDER.matcher(template);
+        Matcher sections = OPTIONAL.matcher(template);
+        StringBuffer kept = new StringBuffer();
+        while (sections.find()) {
+            String inner = sections.group(1);
+            Matcher vars = PLACEHOLDER.matcher(inner);
+            boolean complete = true;
+            while (vars.find()) {
+                Object v = lookup(safeVariables, vars.group(1));
+                if (v == null || String.valueOf(v).isBlank()) { complete = false; break; }
+            }
+            sections.appendReplacement(kept, Matcher.quoteReplacement(complete ? inner : ""));
+        }
+        sections.appendTail(kept);
+        Matcher matcher = PLACEHOLDER.matcher(kept.toString());
         StringBuffer output = new StringBuffer();
         List<String> missing = new ArrayList<>();
         while (matcher.find()) {

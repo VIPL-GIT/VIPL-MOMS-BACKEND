@@ -28,7 +28,7 @@ public final class HighRiskPermissions {
             "treatment.prescribe", "treatment.encounter.complete", "treatment.encounter.amend",
             "treatment.encounter.override",
             "laboratory.result.verify", "laboratory.result.self-verify",
-            "radiology.report.verify", "radiology.report.self-verify",
+            "radiology.report.verify", "radiology.report.self-verify", "hospital.report-verification.manage",
             "healthcare.consumer.merge", "healthcare.consumer.status.update",
             "audit.patient-access.read", "patient.history.view", "integration.fhir.read", "integration.manage");
 

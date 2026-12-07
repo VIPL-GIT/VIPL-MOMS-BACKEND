@@ -78,9 +78,9 @@ class StaffAccessProvisioningServiceImplTest {
         when(users.findByStaffId(staffId)).thenReturn(Optional.of(user));
         when(users.findByNormalizedUsername("staff-" + staffId))
                 .thenReturn(Optional.of(user));
-        when(users.findByNormalizedEmail("doctor@hospital.org"))
+        when(users.findByEmail(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, "doctor@hospital.org"))
                 .thenReturn(Optional.of(user));
-        when(users.findByNormalizedMobile("9876543210"))
+        when(users.findByMobile(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, "9876543210"))
                 .thenReturn(Optional.of(user));
         when(users.saveAndFlush(user)).thenReturn(user);
 
@@ -168,6 +168,19 @@ class StaffAccessProvisioningServiceImplTest {
         }
     }
 
+    /** Local QA 5 Dec 2026: a ward in-charge could not be given the Senior nurse role from the staff screen. */
+    @Test
+    void seniorNurseRoleIsGrantable() {
+        try {
+            service.provision(request(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), List.of("SENIOR_NURSE"),
+                    List.of("hospital.read")), metadata());
+        } catch (StaffProvisioningValidationException e) {
+            org.junit.jupiter.api.Assertions.assertNotEquals("STAFF_ROLE_NOT_GRANTABLE", e.getCode());
+        } catch (RuntimeException ignored) {
+            // mocks for the remaining provisioning steps are not set up here
+        }
+    }
+
     @Test
     void emailOwnedByAnotherAccountFailsPreflightBeforeCreate() {
         UUID staffId = UUID.randomUUID();
@@ -179,7 +192,7 @@ class StaffAccessProvisioningServiceImplTest {
         when(users.findByStaffId(staffId)).thenReturn(Optional.empty());
         when(users.findByNormalizedUsername("staff-" + staffId))
                 .thenReturn(Optional.empty());
-        when(users.findByNormalizedEmail("doctor@hospital.org"))
+        when(users.findByEmail(com.tattvamedha.moms.auth.entity.enums.AccountKind.WORKFORCE, "doctor@hospital.org"))
                 .thenReturn(Optional.of(other));
 
         var error = assertThrows(

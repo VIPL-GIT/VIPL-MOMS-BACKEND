@@ -3,6 +3,7 @@ package com.tattvamedha.moms.inventory.service;
 import com.tattvamedha.moms.common.api.PageRequests;
 import com.tattvamedha.moms.common.api.PageResponse;
 import com.tattvamedha.moms.common.audit.AuditPublisher;
+import com.tattvamedha.moms.inventory.approval.ProcurementApprovalChecks;
 import com.tattvamedha.moms.common.audit.AuditPublisher.AuditCategory;
 import com.tattvamedha.moms.common.exception.BusinessRuleException;
 import com.tattvamedha.moms.common.exception.InvalidStateTransitionException;
@@ -98,6 +99,7 @@ public class ProcurementService {
     private final DocumentNumberService numbers;
     private final AuditPublisher audit;
     private final com.tattvamedha.moms.common.client.ReferenceDataClient departmentRefs;
+    private final ProcurementApprovalChecks approvalChecks;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private InventoryAlertService alerts;
 
@@ -190,7 +192,8 @@ public class ProcurementService {
         if (pr.getStatus() != RequisitionStatus.SUBMITTED) {
             throw new InvalidStateTransitionException("Only a submitted requisition can be approved or rejected.");
         }
-        if (Objects.equals(pr.getRequestedBy(), actor(scope))) {
+        boolean samePerson = Objects.equals(pr.getRequestedBy(), actor(scope));
+        if (samePerson && approvalChecks.secondPersonRequired(ProcurementApprovalChecks.REQUISITION, scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_APPROVAL_NOT_ALLOWED", "Requisitions must be approved by someone other than the requester.");
         }
         pr.setStatus(r.approve() ? RequisitionStatus.APPROVED : RequisitionStatus.REJECTED);
@@ -198,7 +201,7 @@ public class ProcurementService {
         pr.setDecidedAt(Instant.now());
         pr.setDecisionRemarks(r.remarks());
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "REQUISITION_" + pr.getStatus(), "PurchaseRequisition",
-                pr.getId(), null, r.remarks());
+                pr.getId(), null, samePerson ? joinNote(r.remarks(), "Raised and decided by the same person (hospital allows one-person approval).") : r.remarks());
         return requisitionMapper.toResponse(pr);
     }
 
@@ -271,13 +274,15 @@ public class ProcurementService {
         if (po.getStatus() != PurchaseOrderStatus.DRAFT) {
             throw new InvalidStateTransitionException("Only a draft purchase order can be approved.");
         }
-        if (Objects.equals(po.getCreatedByStaff(), actor(scope))) {
+        boolean samePerson = Objects.equals(po.getCreatedByStaff(), actor(scope));
+        if (samePerson && approvalChecks.secondPersonRequired(ProcurementApprovalChecks.PURCHASE_ORDER, scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_APPROVAL_NOT_ALLOWED", "Purchase orders must be approved by someone other than the creator.");
         }
         po.setStatus(PurchaseOrderStatus.APPROVED);
         po.setApprovedBy(actor(scope));
         po.setApprovedAt(Instant.now());
-        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PURCHASE_ORDER_APPROVED", "PurchaseOrder", po.getId(), null, null);
+        audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.FINANCIAL, "PURCHASE_ORDER_APPROVED", "PurchaseOrder", po.getId(), null,
+                samePerson ? "Created and approved by the same person (hospital allows one-person approval)." : null);
         return detail(po);
     }
 
@@ -598,5 +603,9 @@ public class ProcurementService {
 
     private static UUID actor(Scope scope) {
         return scope.actor().staffId() != null ? scope.actor().staffId() : scope.actor().userId();
+    }
+
+    private static String joinNote(String remarks, String note) {
+        return remarks == null || remarks.isBlank() ? note : remarks.trim() + " | " + note;
     }
 }

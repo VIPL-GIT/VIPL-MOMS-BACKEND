@@ -30,7 +30,12 @@ public class PatientSelfServiceController {
 
     public record LinkRequest(@NotNull(message = "Choose the hospital organisation") UUID tenantId,
                               @NotBlank(message = "Enter the UHID printed on your hospital card") @Size(max = 30) String uhid,
-                              @NotNull(message = "Enter your date of birth") LocalDate dateOfBirth) {
+                              @NotNull(message = "Enter your date of birth") LocalDate dateOfBirth,
+                              @Size(max = 20) String relationship) {
+    }
+
+    public record ConfirmFoundRequest(LocalDate dateOfBirth, @jakarta.validation.constraints.Min(1900) @jakarta.validation.constraints.Max(2100) Integer birthYear,
+                                      @Size(max = 20) String relationship) {
     }
 
     public record VerifyRequest(@NotBlank @Pattern(regexp = "\\d{6}", message = "Enter the 6-digit code") String code) {
@@ -39,8 +44,29 @@ public class PatientSelfServiceController {
     @PostMapping("/api/v1/healthcare-consumers/me/link-requests")
     @PreAuthorize("hasAuthority('patient.self.link')")
     public ApiResponse<PatientAppLinkService.LinkChallenge> request(@Valid @RequestBody LinkRequest r) {
-        return ApiResponse.ok("LINK_CODE_SENT", "We sent a code to your registered mobile number.",
-                links.request(r.tenantId(), r.uhid(), r.dateOfBirth()));
+        PatientAppLinkService.LinkChallenge c = links.request(r.tenantId(), r.uhid(), r.dateOfBirth(), r.relationship());
+        return ApiResponse.ok("LINK_CODE_SENT", sentMessage(c), c);
+    }
+
+    /** Hospital records, in any organisation, that use a mobile number or email this app account has verified. */
+    @GetMapping("/api/v1/healthcare-consumers/me/found-records")
+    @PreAuthorize("hasAuthority('patient.self.link')")
+    public ApiResponse<List<PatientAppLinkService.FoundRecord>> found() {
+        return ApiResponse.ok(links.foundByMyContacts());
+    }
+
+    @PostMapping("/api/v1/healthcare-consumers/me/found-records/{patientId}/confirm")
+    @PreAuthorize("hasAuthority('patient.self.link')")
+    public ApiResponse<PatientAppLinkService.LinkChallenge> confirmFound(@PathVariable UUID patientId, @Valid @RequestBody ConfirmFoundRequest r) {
+        if (r.dateOfBirth() == null && r.birthYear() == null) {
+            throw new com.tattvamedha.moms.common.exception.BusinessRuleException("DATE_OF_BIRTH_REQUIRED", "Enter your date of birth.");
+        }
+        PatientAppLinkService.LinkChallenge c = links.confirmFound(patientId, r.dateOfBirth(), r.birthYear(), r.relationship());
+        return ApiResponse.ok("LINK_CODE_SENT", sentMessage(c), c);
+    }
+
+    private static String sentMessage(PatientAppLinkService.LinkChallenge c) {
+        return "We sent a code to " + String.join(" and ", c.sentTo()) + ", the contact details on your hospital record.";
     }
 
     @PostMapping("/api/v1/healthcare-consumers/me/link-requests/{challengeId}/verify")
@@ -72,7 +98,8 @@ public class PatientSelfServiceController {
     /** Patient-facing endpoints of other services: which patients an app account may see. */
     @GetMapping("/internal/app-accounts/{userId}/patients")
     @PreAuthorize("hasAuthority('internal.service')")
-    public Map<String, Object> patientsOf(@PathVariable UUID userId) {
-        return Map.of("patients", links.patientsOf(userId));
+    public Map<String, Object> patientsOf(@PathVariable UUID userId,
+                                          @org.springframework.web.bind.annotation.RequestParam(required = false) String channel) {
+        return Map.of("patients", links.patientsOf(userId, channel));
     }
 }

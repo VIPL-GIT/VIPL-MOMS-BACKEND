@@ -44,6 +44,7 @@ public class MultidisciplinaryController {
     private final AdmissionProblemService problems;
     private final ConsultationService consultations;
     private final ResultReviewService results;
+    private final WardRoundOrdering wardRoundOrdering;
     private final ConsultationPolicyService policies;
 
     // ------------------------------------------------------------------ problems
@@ -154,8 +155,28 @@ public class MultidisciplinaryController {
     @PreAuthorize(READ)
     public ApiResponse<List<Investigation>> investigations(@PathVariable UUID admissionId, @RequestParam(required = false) String type,
                                                            @RequestParam(required = false) UUID orderedBy,
-                                                           @RequestParam(defaultValue = "false") boolean awaitingMine) {
-        return ApiResponse.ok(results.forAdmission(admissionId, type, orderedBy, awaitingMine));
+                                                           @RequestParam(defaultValue = "false") boolean awaitingMine,
+                                                           @RequestParam(required = false) String status,
+                                                           @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate from,
+                                                           @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate to,
+                                                           @RequestParam(required = false) UUID roundSessionId) {
+        return ApiResponse.ok(results.forAdmission(admissionId, type, orderedBy, awaitingMine, status, from, to, roundSessionId));
+    }
+
+    // ------------------------------------------------------------------ ward-round ordering
+
+    /** The signed-in doctor's own open inpatient encounter on the admission (null when none yet) and whether they may order. */
+    @GetMapping("/admissions/{admissionId}/my-encounter")
+    @PreAuthorize("hasAuthority('treatment.read')")
+    public ApiResponse<WardRoundOrdering.MyEncounter> myEncounter(@PathVariable UUID admissionId) {
+        return ApiResponse.ok(wardRoundOrdering.find(admissionId));
+    }
+
+    /** Opens the doctor's own inpatient encounter on the admission when there is none (no OPD appointment involved). */
+    @PostMapping("/admissions/{admissionId}/my-encounter")
+    @PreAuthorize("hasAuthority('treatment.order.create')")
+    public ApiResponse<WardRoundOrdering.MyEncounter> openMyEncounter(@PathVariable UUID admissionId) {
+        return ApiResponse.ok("INPATIENT_ENCOUNTER_READY", "You can now order for this inpatient.", wardRoundOrdering.ensure(admissionId));
     }
 
     @PostMapping("/orders/{orderId}/acknowledge")

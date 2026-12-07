@@ -70,7 +70,7 @@ public class AppointmentServiceImpl implements AppointmentService {
 
 
     /** Statuses that occupy capacity in a slot. */
-    static final Set<AppointmentStatus> LIVE = EnumSet.of(AppointmentStatus.BOOKED, AppointmentStatus.CHECKED_IN,
+    static final Set<AppointmentStatus> LIVE = EnumSet.of(AppointmentStatus.PENDING_PAYMENT, AppointmentStatus.BOOKED, AppointmentStatus.CHECKED_IN,
             AppointmentStatus.IN_CONSULTATION, AppointmentStatus.COMPLETED);
     private static final Set<String> SORTABLE = Set.of("appointmentDate", "startTime", "createdAt", "tokenNumber");
 
@@ -87,6 +87,8 @@ public class AppointmentServiceImpl implements AppointmentService {
     private final ChargePublisher charges;
     private final NotificationPublisher notifications;
     private final IdempotencyGuard idempotency;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.tattvamedha.moms.appointment.online.HospitalInfo hospitalInfo;
     private final ZoneId hospitalZone;
     private final Clock clock;
 
@@ -184,6 +186,12 @@ public class AppointmentServiceImpl implements AppointmentService {
     @Override
     @Transactional
     public AppointmentResponse book(BookAppointmentRequest request) {
+        return bookOnline(request, null);
+    }
+
+    @Override
+    @Transactional
+    public AppointmentResponse bookOnline(BookAppointmentRequest request, OnlineBooking online) {
         Scope scope = scopes.hospitalScope();
         log.info("Booking appointment scheduleId={} date={} start={}", request.scheduleId(), request.appointmentDate(), request.startTime());
         // Remote validations first, so the schedule lock below is held only briefly.
@@ -213,8 +221,26 @@ public class AppointmentServiceImpl implements AppointmentService {
             a.setConsultationFee(price.unitPrice());
         }
         a.setAppointmentNumber(numbers.next(scope.tenantId(), scope.hospitalId(), "APT"));
+        if (online != null) {
+            a.setBookedByUserId(online.userId());
+            boolean chargeable = a.getConsultationFee() != null && a.getConsultationFee().signum() > 0;
+            if (online.holdFor() != null && chargeable) {
+                // Held for online payment: occupies the slot, but is not confirmed (and not announced) until paid.
+                a.setStatus(AppointmentStatus.PENDING_PAYMENT);
+                a.setHoldExpiresAt(Instant.now(clock).plus(online.holdFor()));
+                a.setPaymentStatus("PENDING");
+            } else {
+                a.setPaymentStatus("PAY_AT_HOSPITAL");
+            }
+        }
         appointments.save(a);
 
+        if (a.getStatus() == AppointmentStatus.PENDING_PAYMENT) {
+            audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "APPOINTMENT_HELD_FOR_PAYMENT",
+                    "Appointment", a.getId(), a.getPatientId(), a.getAppointmentNumber() + " until " + a.getHoldExpiresAt());
+            log.info("Appointment held for payment id={} until={}", a.getId(), a.getHoldExpiresAt());
+            return mapper.toResponse(a);
+        }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "APPOINTMENT_BOOKED",
                 "Appointment", a.getId(), a.getPatientId(), a.getAppointmentNumber());
         notifications.send(scope.tenantId(), scope.hospitalId(), "APPOINTMENT_CONFIRMED", "appointment-booked:" + a.getId(),
@@ -237,6 +263,15 @@ public class AppointmentServiceImpl implements AppointmentService {
         LocalTime end = start.plusMinutes(s.getSlotMinutes());
         if (start.isBefore(s.getStartTime()) || end.isAfter(s.getEndTime()) || offset % s.getSlotMinutes() != 0) {
             throw new BusinessRuleException("INVALID_SLOT", "The selected time is not a valid slot for this schedule.");
+        }
+        // A doctor can work at several facilities of the organisation: bookings for the same doctor and day serialize
+        // here whichever facility they are made at (the schedule-row lock covers only this facility), and a slot
+        // that overlaps an appointment the doctor already has at another facility is refused.
+        entityManager.createNativeQuery("SELECT pg_advisory_xact_lock(hashtextextended(CAST(:k AS text), 0))")
+                .setParameter("k", scope.tenantId() + ":" + s.getDoctorId() + ":" + date).getSingleResult();
+        if (appointments.doctorBusyElsewhere(scope.tenantId(), scope.hospitalId(), s.getDoctorId(), date, start, end, LIVE)) {
+            throw new ResourceUnavailableException("DOCTOR_BOOKED_ELSEWHERE",
+                    "The doctor is seeing patients at another facility at this time. Choose another time.");
         }
         LocalDate today = LocalDate.now(clock);
         if (date.equals(today) && !end.isAfter(LocalTime.now(clock)) && source != BookingSource.WALK_IN) {
@@ -330,11 +365,26 @@ public class AppointmentServiceImpl implements AppointmentService {
     private Map<String, Object> notificationVariables(Appointment a, boolean withDoctor) {
         Map<String, Object> v = new java.util.LinkedHashMap<>();
         v.put("appointmentNumber", a.getAppointmentNumber());
-        if (withDoctor) v.put("doctorName", a.getDoctorName());
+        // The doctor and the patient's name are always sent: the in-app message names them, so a parent with a child on
+        // the same account can tell whose appointment it is (local QA 5 Dec 2026). Never clinical details.
+        if (a.getDoctorName() != null) v.put("doctorName", a.getDoctorName());
+        if (a.getPatientName() != null) v.put("patientName", a.getPatientName());
         v.put("date", a.getAppointmentDate().toString());
         v.put("time", a.getStartTime().toString());
         v.put("appointmentDate", a.getAppointmentDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")));
         v.put("appointmentTime", a.getStartTime().format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")));
+        // Where to go (optional template sections: left out when unknown).
+        if (hospitalInfo != null) {
+            hospitalInfo.of(a.getHospitalId()).ifPresent(h -> {
+                if (h.name() != null) v.put("hospitalName", h.name());
+                if (h.address() != null) v.put("hospitalAddress", h.address());
+            });
+        }
+        if (a.getLocationLabel() != null && !a.getLocationLabel().isBlank()) v.put("location", a.getLocationLabel());
+        if ("PAID".equals(a.getPaymentStatus()) && a.getPaymentReference() != null) {
+            v.put("paymentNote", "Paid online (ref " + a.getPaymentReference() + ")");
+        }
+        if (a.getRescheduledFromId() != null) v.put("changeNote", "Rescheduled");
         return v;
     }
 
@@ -426,17 +476,33 @@ public class AppointmentServiceImpl implements AppointmentService {
     public AppointmentResponse cancel(UUID id, CancelAppointmentRequest request) {
         Scope scope = scopes.hospitalScope();
         Appointment a = find(scope, id);
-        requireStatus(a, "cancel", AppointmentStatus.BOOKED, AppointmentStatus.CHECKED_IN);
+        requireStatus(a, "cancel", AppointmentStatus.PENDING_PAYMENT, AppointmentStatus.BOOKED, AppointmentStatus.CHECKED_IN);
+        boolean wasConfirmed = a.getStatus() != AppointmentStatus.PENDING_PAYMENT;
         a.setStatus(AppointmentStatus.CANCELLED);
         a.setCancelledAt(Instant.now());
         a.setCancellationReason(request.reason());
+        a.setHoldExpiresAt(null);
+        if ("PAID".equals(a.getPaymentStatus())) {
+            // Refunded by OnlinePaymentJob (idempotent, retried until billing confirms).
+            a.setPaymentStatus("REFUND_PENDING");
+        } else if ("PENDING".equals(a.getPaymentStatus())) {
+            a.setPaymentStatus(null);
+        }
         if (a.isChargePosted()) {
             charges.cancel(scope.tenantId(), scope.hospitalId(), "APPOINTMENT", a.getId(), "Appointment cancelled");
         }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "APPOINTMENT_CANCELLED",
                 "Appointment", id, a.getPatientId(), null);
+        if (!wasConfirmed) {
+            log.info("Payment hold released id={}", id);
+            return mapper.toResponse(a);
+        }
+        // The cancellation templates show the reason (local QA 5 Dec 2026: without it notification-service refused the whole
+        // message, so the patient was never told and the appointment's reminders were never withdrawn).
+        Map<String, Object> cancelVars = notificationVariables(a, false);
+        if (request.reason() != null && !request.reason().isBlank()) cancelVars.put("reason", request.reason().trim());
         notifications.send(scope.tenantId(), scope.hospitalId(), "APPOINTMENT_CANCELLED", "appointment-cancelled:" + a.getId(),
-                a.getPatientMobile(), null, notificationVariables(a, false), notificationMetadata(a), "Appointment", a.getId());
+                a.getPatientMobile(), null, cancelVars, notificationMetadata(a), "Appointment", a.getId());
         log.info("Appointment cancelled id={}", id);
         return mapper.toResponse(a);
     }
@@ -481,6 +547,10 @@ public class AppointmentServiceImpl implements AppointmentService {
         fresh.setReasonForVisit(old.getReasonForVisit());
         fresh.setConsultationServiceId(old.getConsultationServiceId());
         fresh.setConsultationFee(old.getConsultationFee());
+        fresh.setPaymentStatus(old.getPaymentStatus());
+        fresh.setPaymentIntentId(old.getPaymentIntentId());
+        fresh.setPaymentReference(old.getPaymentReference());
+        fresh.setBookedByUserId(old.getBookedByUserId());
         fresh.setRescheduledFromId(old.getId());
         fresh.setAppointmentNumber(numbers.next(scope.tenantId(), scope.hospitalId(), "APT"));
         appointments.save(fresh);
@@ -549,6 +619,72 @@ public class AppointmentServiceImpl implements AppointmentService {
             a.setStatus(AppointmentStatus.COMPLETED);
             a.setCompletedAt(Instant.now());
         }
+    }
+
+    // ------------------------------------------------------------------ online payment
+
+    @Override
+    @Transactional
+    public AppointmentResponse paymentStarted(UUID id, UUID intentId) {
+        Scope scope = scopes.hospitalScope();
+        Appointment a = find(scope, id);
+        requireStatus(a, "pay for", AppointmentStatus.PENDING_PAYMENT);
+        a.setPaymentIntentId(intentId);
+        return mapper.toResponse(a);
+    }
+
+    @Override
+    @Transactional
+    public AppointmentResponse paymentSucceeded(UUID appointmentId, UUID intentId, String reference) {
+        Appointment a = appointments.lockById(appointmentId).orElseThrow(() -> new ResourceNotFoundException("Appointment"));
+        if ("PAID".equals(a.getPaymentStatus()) && java.util.Objects.equals(a.getPaymentIntentId(), intentId)) {
+            return mapper.toResponse(a); // already confirmed (idempotent)
+        }
+        if (a.getStatus() != AppointmentStatus.PENDING_PAYMENT) {
+            throw new InvalidStateTransitionException("This booking is no longer waiting for payment.");
+        }
+        a.setStatus(AppointmentStatus.BOOKED);
+        a.setHoldExpiresAt(null);
+        a.setPaymentStatus("PAID");
+        a.setPaymentIntentId(intentId);
+        a.setPaymentReference(reference);
+        audit.record(a.getTenantId(), a.getHospitalId(), AuditCategory.CLINICAL_ACTION, "APPOINTMENT_BOOKED",
+                "Appointment", a.getId(), a.getPatientId(), a.getAppointmentNumber() + " (paid online " + reference + ")");
+        Map<String, Object> vars = notificationVariables(a, true);
+        notifications.send(a.getTenantId(), a.getHospitalId(), "APPOINTMENT_CONFIRMED", "appointment-booked:" + a.getId(),
+                a.getPatientMobile(), null, vars, notificationMetadata(a), "Appointment", a.getId());
+        log.info("Appointment paid and confirmed id={} intentId={}", a.getId(), intentId);
+        return mapper.toResponse(a);
+    }
+
+    @Override
+    @Transactional
+    public boolean expireHold(UUID appointmentId) {
+        Appointment a = appointments.lockById(appointmentId).orElse(null);
+        if (a == null || a.getStatus() != AppointmentStatus.PENDING_PAYMENT || a.getHoldExpiresAt() == null
+                || a.getHoldExpiresAt().isAfter(Instant.now(clock))) {
+            return false;
+        }
+        a.setStatus(AppointmentStatus.CANCELLED);
+        a.setCancelledAt(Instant.now(clock));
+        a.setCancellationReason("Online payment was not completed in time");
+        a.setHoldExpiresAt(null);
+        a.setPaymentStatus(null);
+        audit.record(a.getTenantId(), a.getHospitalId(), AuditCategory.CLINICAL_ACTION, "APPOINTMENT_HOLD_EXPIRED",
+                "Appointment", a.getId(), a.getPatientId(), a.getAppointmentNumber());
+        log.info("Payment hold expired id={}", a.getId());
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public void refundRecorded(UUID appointmentId, String reference) {
+        appointments.lockById(appointmentId).ifPresent(a -> {
+            if (!"REFUND_PENDING".equals(a.getPaymentStatus())) return;
+            a.setPaymentStatus("REFUNDED");
+            audit.record(a.getTenantId(), a.getHospitalId(), AuditCategory.DATA_CHANGE, "APPOINTMENT_PAYMENT_REFUNDED",
+                    "Appointment", a.getId(), a.getPatientId(), reference);
+        });
     }
 
     // ------------------------------------------------------------------ helpers

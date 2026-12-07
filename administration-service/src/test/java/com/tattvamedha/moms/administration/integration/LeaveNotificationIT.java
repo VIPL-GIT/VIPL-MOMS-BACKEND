@@ -213,7 +213,7 @@ class LeaveNotificationIT {
     private String token(UUID staffId, List<String> authorities) throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .subject(UUID.randomUUID().toString())
-                .issuer(issuer)
+                .issuer(issuer).audience(java.util.List.of("moms-platform"))
                 .issueTime(new Date())
                 .expirationTime(Date.from(Instant.now().plusSeconds(600)))
                 .claim("organizationId", tenant.toString())

@@ -93,6 +93,50 @@ public class AuthzRedis implements AutoCloseable {
                 operation, coolDown.toSeconds(), ex.getClass().getSimpleName());
     }
 
+    // ------------------------------------------------------------------ signed-out sessions (gateway check)
+
+    /** Key the gateway reads to refuse a signed-out session without asking auth-service. */
+    public static String revokedSessionKey(String sessionId) {
+        return "moms:session:revoked:" + sessionId;
+    }
+
+    /**
+     * Present while auth-service is writing every sign-out to Redis. Without it the gateway asks auth-service
+     * directly, so a Redis outage can never hide a sign-out.
+     */
+    public static final String REVOCATION_FEED_KEY = "moms:session:revocations:ready";
+
+    /** Records a signed-out session for {@code ttl} (longer than any access token lives). False when Redis failed. */
+    public boolean markSessionRevoked(String sessionId, Duration ttl) {
+        try {
+            commands().setex(revokedSessionKey(sessionId), Math.max(1, ttl.toSeconds()), "1");
+            return true;
+        } catch (RuntimeException ex) {
+            failed("session sign-out write", ex);
+            return false;
+        }
+    }
+
+    /** Keeps the "sign-outs are published" marker alive; false when Redis failed. */
+    public boolean heartbeatRevocationFeed(Duration ttl) {
+        try {
+            commands().setex(REVOCATION_FEED_KEY, Math.max(1, ttl.toSeconds()), String.valueOf(Instant.now().getEpochSecond()));
+            return true;
+        } catch (RuntimeException ex) {
+            failed("sign-out feed heartbeat", ex);
+            return false;
+        }
+    }
+
+    /** Withdraws the marker so gateways go back to asking auth-service (best effort). */
+    public void stopRevocationFeed() {
+        try {
+            commands().del(REVOCATION_FEED_KEY);
+        } catch (RuntimeException ex) {
+            failed("sign-out feed stop", ex);
+        }
+    }
+
     /** Current stamp for a user in an organisation, or empty when any revision key is missing or Redis is down. */
     public Optional<String> stamp(UUID userId, UUID tenantId) {
         if (!available()) {
@@ -156,6 +200,32 @@ public class AuthzRedis implements AutoCloseable {
             }
         } catch (RuntimeException ex) {
             failed("revision publish", ex);
+        }
+    }
+
+    /** Plain string read for other shared caches (entitlements); empty when missing or Redis is down. */
+    public Optional<String> getValue(String key) {
+        if (!available()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(commands().get(key));
+        } catch (RuntimeException ex) {
+            failed("value read", ex);
+            return Optional.empty();
+        }
+    }
+
+    /** Increments a counter (a revision key); returns empty when Redis is down. */
+    public Optional<Long> increment(String key) {
+        if (!available()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(commands().incr(key));
+        } catch (RuntimeException ex) {
+            failed("increment", ex);
+            return Optional.empty();
         }
     }
 

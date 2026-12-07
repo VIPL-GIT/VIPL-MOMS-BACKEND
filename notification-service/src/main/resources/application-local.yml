@@ -6,6 +6,9 @@ spring:
 moms:
   notification:
     mock-enabled: true
+    # LOCAL DEVELOPMENT ONLY: one-time codes appear in this service's log as
+    # "LOCAL DEVELOPMENT CODE ... code=123456". Set to false (or delete the line) to stop.
+    dev-log-codes: ${NOTIFICATION_DEV_LOG_CODES:true}
 
 logging:
   level:

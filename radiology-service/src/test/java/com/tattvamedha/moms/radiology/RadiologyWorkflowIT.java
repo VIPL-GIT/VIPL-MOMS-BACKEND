@@ -130,7 +130,8 @@ class RadiologyWorkflowIT {
         // Radiologist A writes the report; outside the reporting team the draft text is hidden, in lists and in detail.
         step(id, "report", "{\"findings\":\"Clear lung fields.\",\"impression\":\"No acute disease.\"}", reporter, 200);
         mvc.perform(get("/api/v1/radiology/orders").param("status", "REPORTED").param("q", "Test Patient").with(technician))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[?(@.id == '%s')].findings".formatted(id)).value(org.hamcrest.Matchers.contains((Object) null)));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[?(@.id == '%s')]".formatted(id)).isNotEmpty())
+                .andExpect(jsonPath("$.data.content[?(@.id == '%s')].findings".formatted(id)).isEmpty()); // empty fields left out (6 Dec 2026)
         mvc.perform(get("/api/v1/radiology/orders/{id}", id).with(doctor)).andExpect(jsonPath("$.data.findings").doesNotExist());
         mvc.perform(get("/api/v1/radiology/orders/{id}", id).with(verifier)).andExpect(jsonPath("$.data.findings").value("Clear lung fields."))
                 .andExpect(jsonPath("$.data.reporterName").value("tst-rad-a"));
@@ -139,6 +140,13 @@ class RadiologyWorkflowIT {
         mvc.perform(post("/api/v1/radiology/orders/{id}/verify", id).with(reporter)).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("SELF_VERIFICATION_NOT_ALLOWED"));
         verify(files, never()).releaseToPatient(any(), any(), any(), any());
+        // The setting is read by the reporting team; only hospital.report-verification.manage changes it.
+        mvc.perform(get("/api/v1/radiology/settings/report-verification").with(reporter)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.secondPersonRequired").value(true)).andExpect(jsonPath("$.data.area").value("IMAGING"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/radiology/settings/report-verification")
+                        .with(reporter).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"Single radiologist\"}"))
+                .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/radiology/orders/{id}/verify", id).with(verifier)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("VERIFIED"));
         verify(files).releaseToPatient(any(), eq("IMAGING_ATTACHMENT"), eq(UUID.fromString(id)), eq(patient));
@@ -206,6 +214,11 @@ class RadiologyWorkflowIT {
         mvc.perform(get("/api/v1/radiology/patients/{p}/reports", patient).with(treatingDoctor))
                 .andExpect(jsonPath("$.data.content[0].impression").value("Normal chest."))
                 .andExpect(jsonPath("$.data.content[0].status").value("VERIFIED"));
+        // IPD ward round: every imaging step reaches the ordering doctor's list, each step as its own event.
+        String clinical = jdbc.queryForObject("select clinical_order_id::text from imaging_orders where id = ?::uuid", String.class, id);
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForList(
+                "select payload->>'departmentStatus' from outbox_events where destination_service='treatment-service' and payload->>'clinicalOrderId' = ?",
+                String.class, clinical)).contains("SCHEDULED", "IN_PROGRESS", "PERFORMED", "AWAITING_VERIFICATION", "VERIFIED");
         // Staff without radiology or clinical access cannot list a patient's imaging.
         mvc.perform(get("/api/v1/radiology/patients/{p}/reports", patient).with(staff(UUID.randomUUID(), "tst-bill", "billing.read")))
                 .andExpect(status().isForbidden());

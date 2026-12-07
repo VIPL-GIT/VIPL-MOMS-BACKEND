@@ -249,6 +249,9 @@ class RevenueCycleIT {
                 .andReturn().getResponse().getContentAsString();
         assertThat(roomCharges(admission)).isEqualTo(8); // days 1-8 closed; day 9 still running
         assertThat((Boolean) JsonPath.read(interim, "$.data.readyToSettle")).isFalse();
+        // Local QA 5 Dec 2026: before invoicing, the checklist must not say the patient's share is fully paid.
+        assertThat(JsonPath.<List<String>>read(interim, "$.data.settlementChecks[?(@.code == 'PATIENT_BALANCE')].message"))
+                .containsExactly("Nothing owed on issued invoices yet (charges still to be invoiced)");
         mvc.perform(get("/api/v1/billing/accounts/" + acc + "/statement.pdf").with(cashierJwt)).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/pdf"));
         assertThat(jdbc.queryForObject("SELECT net_amount FROM charges WHERE admission_id = ? AND source_type = 'ROOM_PERIOD' AND description LIKE '%2026-11-04'",
@@ -389,12 +392,19 @@ class RevenueCycleIT {
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("DISCOUNT_APPROVAL_PENDING"));
         as(staff(cashier, "billing.discount.approve"), post("/api/v1/billing/invoices/" + inv + "/discount/approve"), null)
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
+        // A hospital that allows one-person discount approval: the same cashier (with approval rights, within their
+        // limit) may now approve their own request. The setting is switched back afterwards.
+        as(staff(UUID.randomUUID(), "hospital.report-verification.manage"), put("/api/v1/billing/settings/second-person/discount"),
+                "{\"secondPersonRequired\":false,\"reason\":\"One billing supervisor per shift\"}").andExpect(status().isOk());
         // Discount goes to the exempt consultation and lab first: no GST change. Total 2,024.00 - 303.60 = 1,720.40.
-        as(supervisorJwt, post("/api/v1/billing/invoices/" + inv + "/discount/approve"), null).andExpect(status().isOk())
+        as(staff(cashier, "billing.discount.approve"), post("/api/v1/billing/invoices/" + inv + "/discount/approve"), null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.invoice.discountStatus").value("APPROVED"))
                 .andExpect(jsonPath("$.data.invoice.totalAmount").value(1720.40))
                 .andExpect(jsonPath("$.data.invoice.taxAmount").value(24.00))
                 .andExpect(jsonPath("$.data.invoice.discountApprovalPermission").value("billing.discount.approve"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE payload::text LIKE '%INVOICE_DISCOUNT_SELF_APPROVED%'", Integer.class)).isEqualTo(1);
+        as(staff(UUID.randomUUID(), "hospital.report-verification.manage"), put("/api/v1/billing/settings/second-person/discount"),
+                "{\"secondPersonRequired\":true,\"reason\":\"Back to two people\"}").andExpect(status().isOk());
 
         // Issue: payer 80% of 1,720.40 = 1,376.32 (below the 1,500 cap); patient 344.08.
         as(cashierJwt, post("/api/v1/billing/invoices/" + inv + "/issue"), null).andExpect(status().isOk())

@@ -211,6 +211,10 @@ class IpdFlowIT {
         billingCleared.set(true);
         post200("/api/v1/admissions/admissions/" + admission + "/discharge/complete", "", 200);
         assertThat(jdbc.queryForObject("select housekeeping_status from ward_beds where id = ?::uuid", String.class, beds.get(1))).isEqualTo("CLEANING");
+        // The patient's Swastya accounts (own and family) are told when the stay begins and ends (local QA 5 Dec 2026).
+        assertThat(jdbc.queryForList("select payload->'commonVariables'->>'update' from outbox_events where aggregate_id = ?::uuid "
+                + "and event_type = 'NOTIFICATION_ADMISSION_UPDATE' order by created_at", String.class, admission))
+                .containsExactly("Admitted to hospital", "Discharged from hospital");
         assertThat(jdbc.queryForObject("select count(*) from bed_occupancies where admission_id = ?::uuid and released_at is null",
                 Integer.class, admission)).isZero();
 

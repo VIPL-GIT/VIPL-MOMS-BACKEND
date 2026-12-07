@@ -36,6 +36,14 @@ public class ProductionSecretsGuard {
             throw new IllegalStateException("Email delivery is enabled but MAIL_USERNAME / MAIL_PASSWORD are not set "
                     + "(MOMS_ENVIRONMENT=" + environment + ").");
         }
+        if (production && properties.isDevLogCodes()) {
+            throw new IllegalStateException("moms.notification.dev-log-codes (NOTIFICATION_DEV_LOG_CODES) writes one-time codes "
+                    + "to the log and is only allowed when MOMS_ENVIRONMENT is local, dev or test (now " + environment + ").");
+        }
+        if (properties.isDevLogCodes()) {
+            log.warn("LOCAL DEVELOPMENT: one-time codes are written to this log (moms.notification.dev-log-codes=true). "
+                    + "Switch it off in application-local.yml when you no longer need it.");
+        }
         if (mailCredentialsMissing) {
             log.warn("Email delivery is enabled but MAIL_USERNAME / MAIL_PASSWORD are not set: emails will fail. "
                     + "Set them in the run configuration or environment.");

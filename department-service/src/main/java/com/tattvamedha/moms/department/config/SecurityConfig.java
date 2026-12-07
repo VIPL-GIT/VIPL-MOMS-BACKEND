@@ -28,9 +28,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(@Value("${moms.security.jwt-secret}") String secret) {
-        var key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
+    JwtDecoder jwtDecoder(@Value("${moms.security.jwt-secret}") String secret,
+                          @Value("${moms.security.jwt.legacy-user-hs256:false}") boolean legacyUserHs256,
+                          com.tattvamedha.moms.common.security.jwt.PlatformJwtKeys keys) {
+        // User tokens: RS256 from auth-service. Shared key: service tokens with internal.service only.
+        return com.tattvamedha.moms.common.security.jwt.PlatformJwtDecoders.create(keys, secret, null,
+                java.util.List.of("moms-platform", "department-service"), legacyUserHs256);
     }
 
     @Bean

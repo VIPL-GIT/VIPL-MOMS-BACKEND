@@ -99,6 +99,19 @@ class TenantDirectoryIT {
         assertThat(call("GET", "/api/v1/tenants/directory", null, token(null, List.of("billing.read"))).statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void organisationNamesForOtherServicesOnly() throws Exception {
+        UUID a = organisation(marker + " Names A", "ACTIVE", false, null);
+        UUID b = organisation(marker + " Names B", "SUSPENDED", false, null);
+        JsonNode names = get("/api/v1/internal/tenants/names?ids=" + a + "," + b + "," + UUID.randomUUID(),
+                token(null, List.of("internal.service")), 200).path("names");
+        assertThat(names.path(a.toString()).asText()).isEqualTo(marker + " Names A");
+        assertThat(names.path(b.toString()).asText()).isEqualTo(marker + " Names B");
+        assertThat(names.size()).isEqualTo(2);
+        assertThat(call("GET", "/api/v1/internal/tenants/names?ids=" + a, null, token(null, List.of("patient.self.link"))).statusCode())
+                .isEqualTo(403);
+    }
+
     private JsonNode get(String path, String bearer, int expected) throws Exception {
         HttpResponse<String> r = call("GET", path, null, bearer);
         assertThat(r.statusCode()).as(path + " -> " + r.body()).isEqualTo(expected);

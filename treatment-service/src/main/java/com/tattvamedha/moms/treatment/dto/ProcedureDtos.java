@@ -30,13 +30,13 @@ public final class ProcedureDtos {
                                      String serviceName, String priority, String clinicalNotes, String orderingDoctorName,
                                      Instant orderedAt, ProcedureStudyStatus status, Instant performedAt, String performedByName,
                                      String performedNotes, String findings, String interpretation, Instant reportedAt,
-                                     String reportedByName, Instant verifiedAt, String verifiedByName, Instant cancelledAt,
+                                     String reportedByName, UUID reportedBy, Instant verifiedAt, String verifiedByName, Instant cancelledAt,
                                      String cancelReason, long version) {
 
         public ProcedureStudyView withoutReport() {
             return new ProcedureStudyView(id, clinicalOrderId, orderNumber, encounterId, admissionId, patientId, patientName,
                     patientUhid, serviceId, serviceCode, serviceName, priority, clinicalNotes, orderingDoctorName, orderedAt,
-                    status, performedAt, performedByName, performedNotes, null, null, reportedAt, reportedByName, verifiedAt,
+                    status, performedAt, performedByName, performedNotes, null, null, reportedAt, reportedByName, reportedBy, verifiedAt,
                     verifiedByName, cancelledAt, cancelReason, version);
         }
     }

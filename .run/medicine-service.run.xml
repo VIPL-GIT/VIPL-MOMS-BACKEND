@@ -1,6 +1,7 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="medicine-service :8090" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" folderName="3. Clinical">
     <envs>
+      <env name="LOGGING_FILE_NAME" value="C:/Users/siara/Desktop/swastya/MOMS/logs/medicine-service.log" />
       <env name="MOMS_ENVIRONMENT" value="local" />
       <env name="EUREKA_URL" value="http://localhost:8761/eureka/" />
     </envs>

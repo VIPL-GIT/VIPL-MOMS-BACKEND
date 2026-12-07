@@ -47,6 +47,22 @@ public class InternalStatsController {
         stats.put("activeAdmissions", jdbc.queryForObject("select count(*) from admissions where tenant_id=? and hospital_id=? and status in ('ADMITTED','DISCHARGE_INITIATED')", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
         stats.put("admissionsToday", jdbc.queryForObject("select count(*) from admissions where tenant_id=? and hospital_id=? and admitted_at >= ? and admitted_at < ?", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), from, to));
         stats.put("dischargesToday", jdbc.queryForObject("select count(*) from admissions where tenant_id=? and hospital_id=? and discharged_at >= ? and discharged_at < ?", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId(), from, to));
+        // Bed readiness (role dashboard, 6 Dec 2026): a bed is ready only when it is in service, clean (READY) and
+        // nobody occupies it. Cleaning, maintenance and blocked beds are never counted as available.
+        String freeBed = "not exists (select 1 from bed_occupancies o where o.ward_bed_id = b.id and o.released_at is null)";
+        stats.put("bedsReady", jdbc.queryForObject("select count(*) from ward_beds b where b.tenant_id=? and b.hospital_id=? and b.active and b.housekeeping_status = 'READY' and " + freeBed, java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
+        stats.put("bedsCleaning", jdbc.queryForObject("select count(*) from ward_beds where tenant_id=? and hospital_id=? and active and housekeeping_status = 'CLEANING'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
+        stats.put("bedsMaintenance", jdbc.queryForObject("select count(*) from ward_beds where tenant_id=? and hospital_id=? and active and housekeeping_status = 'MAINTENANCE'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
+        stats.put("bedsBlocked", jdbc.queryForObject("select count(*) from ward_beds where tenant_id=? and hospital_id=? and active and housekeeping_status = 'BLOCKED'", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
+        stats.put("wards", jdbc.queryForList("""
+                select w.id as "wardId", w.name as "wardName", count(b.id) as "beds",
+                       count(b.id) filter (where exists (select 1 from bed_occupancies o where o.ward_bed_id = b.id and o.released_at is null)) as "occupied",
+                       count(b.id) filter (where b.housekeeping_status = 'READY' and %s) as "ready",
+                       count(b.id) filter (where b.housekeeping_status <> 'READY' and %s) as "notReady"
+                from wards w join ward_beds b on b.ward_id = w.id and b.active
+                where w.tenant_id = ? and w.hospital_id = ?
+                group by w.id, w.name order by w.name limit 100
+                """.formatted(freeBed, freeBed), scope.tenantId(), scope.hospitalId()));
         stats.put("emergencyOpen", jdbc.queryForObject("select count(*) from emergency_visits where tenant_id=? and hospital_id=? and status in ('WAITING_TRIAGE','TRIAGED','UNDER_TREATMENT','OBSERVATION')", java.math.BigDecimal.class, scope.tenantId(), scope.hospitalId()));
         return ApiResponse.ok(stats);
     }

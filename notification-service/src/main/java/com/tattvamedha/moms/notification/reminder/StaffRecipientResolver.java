@@ -51,22 +51,27 @@ public class StaffRecipientResolver {
     }
 
     public List<UUID> users(UUID tenantId, UUID hospitalId, List<UUID> staffIds, String authority) {
-        if (tenantId == null || hospitalId == null || ((staffIds == null || staffIds.isEmpty()) && (authority == null || authority.isBlank()))) {
+        boolean hasAuthority = authority != null && !authority.isBlank();
+        // Without a hospital only an organisation-wide permission audience is allowed (for example the
+        // organisation administrators who receive subscription and licence messages).
+        if (tenantId == null || (hospitalId == null && !hasAuthority)
+                || ((staffIds == null || staffIds.isEmpty()) && !hasAuthority)) {
             return List.of();
         }
         try {
             Map<String, List<String>> body = client.get()
                     .uri(u -> {
                         var b = u.scheme("http").host("auth-service").path("/internal/staff-recipients")
-                                .queryParam("tenantId", tenantId).queryParam("hospitalId", hospitalId);
-                        if (staffIds != null) staffIds.forEach(id -> b.queryParam("staffIds", id));
+                                .queryParam("tenantId", tenantId);
+                        if (hospitalId != null) b.queryParam("hospitalId", hospitalId);
+                        if (staffIds != null && hospitalId != null) staffIds.forEach(id -> b.queryParam("staffIds", id));
                         if (authority != null && !authority.isBlank()) b.queryParam("authority", authority);
                         return b.build();
                     })
                     .headers(h -> {
                         h.setBearerAuth(tokens.token());
                         h.set("X-Tenant-Id", tenantId.toString());
-                        h.set("X-Hospital-Id", hospitalId.toString());
+                        if (hospitalId != null) h.set("X-Hospital-Id", hospitalId.toString());
                     })
                     .retrieve().body(new ParameterizedTypeReference<Map<String, List<String>>>() { });
             List<String> ids = body == null ? null : body.get("userIds");

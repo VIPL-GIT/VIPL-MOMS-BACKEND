@@ -50,5 +50,8 @@ public record AppointmentResponse(
         Instant updatedAt,
         long version,
         UUID roomId,
-        String locationLabel) {
+        String locationLabel,
+        Instant holdExpiresAt,
+        String paymentStatus,
+        String paymentReference) {
 }

@@ -47,6 +47,41 @@ public class HospitalServiceImpl implements HospitalService {
     private final HospitalAccessGuard guard;
     private final HospitalAuditService auditService;
     private final TenantDirectoryClient tenantDirectory;
+    /** Hospital licences (tenant-service). Null in unit tests that do not need it: then licensing is not checked. */
+    private com.tattvamedha.moms.hospital.integration.licensing.HospitalLicenseClient licenses;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setLicenses(com.tattvamedha.moms.hospital.integration.licensing.HospitalLicenseClient licenses) {
+        this.licenses = licenses;
+    }
+
+    private boolean licensing() {
+        return licenses != null && licenses.enabled();
+    }
+
+    /** Takes a licence now; if this transaction then fails, the licence is given back (compensation). */
+    private void takeLicense(Hospital hospital, String key, UUID actorId) {
+        if (!licensing()) return;
+        var allocation = licenses.allocate(hospital.getTenantId(), hospital.getId(), hospital.getHospitalName(), key, actorId);
+        if (allocation != null && allocation.created()
+                && org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            UUID tenantId = hospital.getTenantId();
+            UUID hospitalId = hospital.getId();
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCompletion(int status) {
+                            if (status != STATUS_COMMITTED) {
+                                try {
+                                    licenses.release(tenantId, hospitalId, "COMPENSATED", "Hospital change was not saved", actorId);
+                                } catch (RuntimeException e) {
+                                    log.error("Licence not given back after a failed hospital change hospitalId={}: {}", hospitalId, e.getMessage());
+                                }
+                            }
+                        }
+                    });
+        }
+    }
 
     public HospitalServiceImpl(
             HospitalRepository hospitals,
@@ -81,11 +116,14 @@ public class HospitalServiceImpl implements HospitalService {
         }
 
         Hospital hospital = new Hospital();
+        hospital.setId(UUID.randomUUID());
         hospital.setTenantId(request.tenantId());
         hospital.setHospitalCode(code);
         apply(hospital, request);
         hospital.setCreatedBy(actor.userId());
-        hospital = hospitals.save(hospital);
+        // One licence per hospital, checked by tenant-service before the hospital exists (4 Dec 2026).
+        takeLicense(hospital, "create-" + hospital.getId(), actor.userId());
+        hospital = hospitals.saveAndFlush(hospital);
 
         recordStatus(
                 hospital,
@@ -220,6 +258,14 @@ public class HospitalServiceImpl implements HospitalService {
         }
         if (from == HospitalStatus.ARCHIVED) {
             throw new InvalidRequestException("Archived hospital cannot change status");
+        }
+
+        // A hospital that is (re)activated, or brought back from closure, needs a licence and a subscription in force.
+        if (licensing() && request.status() != HospitalStatus.CLOSED && request.status() != HospitalStatus.ARCHIVED) {
+            boolean activating = request.status() == HospitalStatus.ACTIVE;
+            if (activating || !licenses.holding(hospital.getTenantId(), hospital.getId()).licensed()) {
+                takeLicense(hospital, "status-" + hospital.getId() + "-" + UUID.randomUUID(), actor.userId());
+            }
         }
 
         hospital.setStatus(request.status());

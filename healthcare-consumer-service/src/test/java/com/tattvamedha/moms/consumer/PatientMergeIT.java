@@ -102,6 +102,13 @@ class PatientMergeIT {
                 .andExpect(jsonPath("$.data.statusChanges[0].toStatus").value("ACTIVE"))
                 .andExpect(jsonPath("$.data.statusChanges[1].reason").value("Moved abroad"));
 
+        // The patient had linked the duplicate to the Swastya app: the link must follow the person to the keeper.
+        UUID appUser = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO patient_app_links (id, tenant_id, patient_id, user_account_id, relationship, status, verification_method,
+                    linked_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'SELF', 'ACTIVE', 'MOBILE_OTP', now(), now(), now())""",
+                UUID.randomUUID(), TENANT, UUID.fromString(duplicate), appUser);
+
         // Merge needs the dedicated permission and a reason.
         String mergeBody = "{\"survivorPatientId\":\"" + keeper + "\",\"reason\":\"Same person registered twice\"}";
         mvc.perform(post(BASE + "/patients/" + duplicate + "/merge").with(clerk(HOSPITAL_A))
@@ -120,10 +127,16 @@ class PatientMergeIT {
         // The typed ABHA moved with the merge as an unverified, masked entry (Phase 22: never plaintext on the patient).
         assertThat((String) JsonPath.read(merged, "$.data.abha.status")).isEqualTo("VERIFICATION_PENDING");
         assertThat((String) JsonPath.read(merged, "$.data.abha.maskedNumber")).isEqualTo("XX-XXXX-XXXX-" + abha.substring(10));
-        assertThat((Object) JsonPath.read(merged, "$.data.patient.abhaNumber")).isNull();
+        assertThat((Object) com.jayway.jsonpath.JsonPath.using(com.jayway.jsonpath.Configuration.defaultConfiguration().addOptions(com.jayway.jsonpath.Option.DEFAULT_PATH_LEAF_TO_NULL)).parse(merged).read("$.data.patient.abhaNumber")).isNull();
         assertThat((String) JsonPath.read(merged, "$.data.patient.email")).isEqualTo("ravi@example.org");
         assertThat((String) JsonPath.read(merged, "$.data.patient.bloodGroup")).isEqualTo("B_POS");
         assertThat((String) JsonPath.read(merged, "$.data.patient.firstName")).isEqualTo("Ravi");
+
+        // The app link moved to the keeper; nothing still points at the retired duplicate.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM patient_app_links WHERE user_account_id = ? AND patient_id = ? AND status = 'ACTIVE'",
+                Integer.class, appUser, UUID.fromString(keeper))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM patient_app_links WHERE patient_id = ? AND status = 'ACTIVE'",
+                Integer.class, UUID.fromString(duplicate))).isZero();
 
         // Hospital B registration moved to the keeper (keeps its MRN); the contact was copied.
         mvc.perform(get(BASE + "/patients/" + keeper).with(clerk(HOSPITAL_B))).andExpect(status().isOk());

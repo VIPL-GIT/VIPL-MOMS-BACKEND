@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -240,5 +241,48 @@ class BillingFlowIT {
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
         mvc.perform(post("/api/v1/billing/refunds/" + refundId + "/approve").with(cashier(UUID.randomUUID(), "billing.refund.approve")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("APPROVED"));
+
+        // Hospital setting: one-person approval for refunds. Default is two people; only the setting permission
+        // may change it, with a reason; then the requester may approve their own refund, and it is audited.
+        String setting = "/api/v1/billing/settings/second-person/refund";
+        mvc.perform(get(setting).with(cashier(cashierA))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.secondPersonRequired").value(true)).andExpect(jsonPath("$.data.configured").value(false));
+        mvc.perform(put(setting).with(cashier(cashierA, "billing.refund.approve")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"Single cashier at night\"}"))
+                .andExpect(status().isForbidden());
+        JwtRequestPostProcessor admin = cashier(UUID.randomUUID(), "hospital.report-verification.manage");
+        mvc.perform(put(setting).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"x\"}"))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(put("/api/v1/billing/settings/second-person/unknown").with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"Single cashier at night\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(setting).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":false,\"reason\":\"Single cashier at night\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.secondPersonRequired").value(false))
+                .andExpect(jsonPath("$.data.configured").value(true)).andExpect(jsonPath("$.data.reason").value("Single cashier at night"));
+        // Discounts keep their own setting (still two people).
+        mvc.perform(get("/api/v1/billing/settings/second-person/discount").with(cashier(cashierA)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.secondPersonRequired").value(true));
+        var refund2 = mvc.perform(post("/api/v1/billing/invoices/" + invoiceId + "/refunds").with(cashier(cashierA)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentId\":\"%s\",\"amount\":20,\"refundMode\":\"UPI\",\"reason\":\"Duplicate charge\"}".formatted(paymentId)))
+                .andExpect(status().isCreated()).andReturn();
+        String refund2Id = JsonPath.read(refund2.getResponse().getContentAsString(), "$.data.id");
+        mvc.perform(post("/api/v1/billing/refunds/" + refund2Id + "/approve").with(cashier(cashierA, "billing.refund.approve")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("APPROVED"));
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where payload::text like '%REPORT_VERIFICATION_SETTING_CHANGED%' "
+                + "and payload::text like '%REFUND: two people -> one person%'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from outbox_events where payload::text like '%REFUND_APPROVED%' "
+                + "and payload::text like '%same person%'", Integer.class)).isEqualTo(1);
+        // Back to two people: self-approval is refused again.
+        mvc.perform(put(setting).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"secondPersonRequired\":true,\"reason\":\"Second cashier joined\"}"))
+                .andExpect(status().isOk());
+        var refund3 = mvc.perform(post("/api/v1/billing/invoices/" + invoiceId + "/refunds").with(cashier(cashierA)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentId\":\"%s\",\"amount\":10,\"refundMode\":\"UPI\",\"reason\":\"Rounding\"}".formatted(paymentId)))
+                .andExpect(status().isCreated()).andReturn();
+        mvc.perform(post("/api/v1/billing/refunds/" + JsonPath.read(refund3.getResponse().getContentAsString(), "$.data.id") + "/approve")
+                        .with(cashier(cashierA, "billing.refund.approve")))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SELF_APPROVAL_NOT_ALLOWED"));
     }
 }

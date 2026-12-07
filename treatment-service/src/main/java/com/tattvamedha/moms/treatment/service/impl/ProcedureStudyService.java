@@ -2,6 +2,7 @@ package com.tattvamedha.moms.treatment.service.impl;
 
 import com.tattvamedha.moms.common.api.PageResponse;
 import com.tattvamedha.moms.common.audit.AuditPublisher;
+import com.tattvamedha.moms.common.verification.ReportVerificationSettings;
 import com.tattvamedha.moms.common.audit.AuditPublisher.AuditCategory;
 import com.tattvamedha.moms.common.exception.BusinessRuleException;
 import com.tattvamedha.moms.common.exception.InvalidStateTransitionException;
@@ -55,6 +56,7 @@ public class ProcedureStudyService {
     private final ClinicalOrderRepository orders;
     private final ScopeResolver scopes;
     private final AuditPublisher audit;
+    private final ReportVerificationSettings verificationSettings;
     private Clock clock = Clock.systemUTC();
 
     @Autowired(required = false)
@@ -63,11 +65,12 @@ public class ProcedureStudyService {
     private FileReferenceClient files;
 
     public ProcedureStudyService(ProcedureStudyRepository studies, ClinicalOrderRepository orders, ScopeResolver scopes,
-                                 AuditPublisher audit) {
+                                 AuditPublisher audit, ReportVerificationSettings verificationSettings) {
         this.studies = studies;
         this.orders = orders;
         this.scopes = scopes;
         this.audit = audit;
+        this.verificationSettings = verificationSettings;
     }
 
     public void useClock(Clock c) {
@@ -221,7 +224,8 @@ public class ProcedureStudyService {
             throw new InvalidStateTransitionException("PROCEDURE_NOT_REPORTED", s.getStatus() == ProcedureStudyStatus.VERIFIED
                     ? "This report was already verified by " + s.getVerifiedByName() + "." : "Only a written report can be verified.");
         }
-        if (scope.actor().auditId().equals(s.getReportedBy())) {
+        boolean samePerson = scope.actor().auditId().equals(s.getReportedBy());
+        if (samePerson && verificationSettings.secondPersonRequired(scope.tenantId(), scope.hospitalId())) {
             throw new ScopeViolationException("SELF_VERIFICATION_NOT_ALLOWED", "The report must be verified by a different clinician.");
         }
         Instant now = now();
@@ -239,7 +243,7 @@ public class ProcedureStudyService {
             files.releaseToPatient(scope, ATTACHMENT, s.getId(), s.getPatientId());
         }
         audit.record(scope.tenantId(), scope.hospitalId(), AuditCategory.CLINICAL_ACTION, "PROCEDURE_VERIFIED", "ProcedureStudy",
-                s.getId(), s.getPatientId(), s.getServiceName());
+                s.getId(), s.getPatientId(), s.getServiceName() + (samePerson ? " (interpreted and verified by the same person)" : ""));
         if (alerts != null) {
             if (s.getOrderingDoctorId() != null) {
                 alerts.toStaff(scope.tenantId(), scope.hospitalId(), "STAFF_TASK_ASSIGNED", "procedure-released:" + s.getId(),
@@ -310,7 +314,7 @@ public class ProcedureStudyService {
                 s.getPatientId(), s.getPatientName(), s.getPatientUhid(), s.getServiceId(), s.getServiceCode(), s.getServiceName(),
                 s.getPriority(), s.getClinicalNotes(), s.getOrderingDoctorName(), s.getOrderedAt(), s.getStatus(), s.getPerformedAt(),
                 s.getPerformedByName(), s.getPerformedNotes(), s.getFindings(), s.getInterpretation(), s.getReportedAt(),
-                s.getReportedByName(), s.getVerifiedAt(), s.getVerifiedByName(), s.getCancelledAt(), s.getCancelReason(),
+                s.getReportedByName(), s.getReportedBy(), s.getVerifiedAt(), s.getVerifiedByName(), s.getCancelledAt(), s.getCancelReason(),
                 s.getVersion());
     }
 

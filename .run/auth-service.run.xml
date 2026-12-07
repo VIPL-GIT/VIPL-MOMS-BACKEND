@@ -2,6 +2,7 @@
   <configuration default="false" name="auth-service :8081" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" folderName="2. Platform">
     <option name="ACTIVE_PROFILES" value="local" />
     <envs>
+      <env name="LOGGING_FILE_NAME" value="C:/Users/siara/Desktop/swastya/MOMS/logs/auth-service.log" />
       <env name="MOMS_ENVIRONMENT" value="local" />
       <env name="EUREKA_URL" value="http://localhost:8761/eureka/" />
     </envs>

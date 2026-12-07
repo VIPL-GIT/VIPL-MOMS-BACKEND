@@ -44,16 +44,94 @@ class InboxAndTemplateIT {
     @Value("${moms.security.jwt-secret}") String secret;
 
     private UUID inboxItem(UUID user, int minutesAgo, boolean read) {
+        return inboxItem(user, minutesAgo, read, "DELIVERED");
+    }
+
+    private UUID inboxItem(UUID user, int minutesAgo, boolean read, String status) {
         UUID notification = UUID.randomUUID();
         jdbc.update("insert into notifications(id,idempotency_key,notification_type,priority,status,requested_by,created_at,updated_at) values (?,?,'GENERAL','NORMAL','SENT','it',now(),now())",
                 notification, "it-" + notification);
         UUID delivery = UUID.randomUUID();
         jdbc.update("""
                 insert into notification_deliveries(id,notification_id,channel,destination,normalized_destination,locale,subject,body,content_type,status,max_attempts,recipient_user_id,read_at,created_at,updated_at)
-                values (?,?,'IN_APP',?,?,'en',?,'Body','TEXT','DELIVERED',1,?,?,now() - (? * interval '1 minute'),now())""",
-                delivery, notification, user.toString(), user.toString(), "Message " + minutesAgo, user,
+                values (?,?,'IN_APP',?,?,'en',?,'Body','TEXT',?,1,?,?,now() - (? * interval '1 minute'),now())""",
+                delivery, notification, user.toString(), user.toString(), "Message " + minutesAgo, status, user,
                 read ? java.sql.Timestamp.from(Instant.now()) : null, minutesAgo);
         return delivery;
+    }
+
+    /**
+     * Local QA 5 Dec 2026: the cancellation SMS/email needed {{reason}}, which appointment-service did not send, so the
+     * whole message was refused. Every appointment template on every channel must render with exactly the variables that
+     * appointment-service sends (AppointmentServiceImpl.notificationVariables; the reason only when one was given).
+     */
+    @Test
+    void appointmentTemplatesRenderWithWhatTheAppointmentServiceSends() {
+        var renderer = new com.tattvamedha.moms.notification.util.TemplateRenderer();
+        var sent = java.util.Map.<String, Object>of("appointmentNumber", "APT-2026-000001", "date", "2026-12-12", "time", "10:30",
+                "appointmentDate", "12 Dec 2026", "appointmentTime", "10:30 am", "doctorName", "QA Doctor One", "patientName", "QA Aarav Childtest");
+        var templates = jdbc.queryForList("select code, channel, subject_template, body_template, content_type from notification_templates "
+                + "where tenant_id is null and hospital_id is null and code like 'APPOINTMENT_%' and active");
+        assertThat(templates).hasSizeGreaterThanOrEqualTo(12);
+        for (var t : templates) {
+            var type = com.tattvamedha.moms.notification.entity.enums.TemplateContentType.valueOf((String) t.get("content_type"));
+            String body = renderer.render((String) t.get("body_template"), sent, type);
+            renderer.render((String) t.get("subject_template"), sent, type);
+            assertThat(body).as(t.get("code") + "/" + t.get("channel")).doesNotContain("{{").doesNotContain("[[");
+        }
+        // Online booking (5 Dec 2026): where to go, payment and "rescheduled" appear when sent.
+        var rich = new java.util.HashMap<String, Object>(sent);
+        rich.putAll(java.util.Map.of("hospitalName", "Medispring <Multispeciality>", "hospitalAddress", "Road 1, Hyderabad",
+                "location", "OPD 2", "paymentNote", "Paid online (ref MOCK-1)", "changeNote", "Rescheduled"));
+        for (var t : templates) {
+            var type = com.tattvamedha.moms.notification.entity.enums.TemplateContentType.valueOf((String) t.get("content_type"));
+            String body = renderer.render((String) t.get("body_template"), rich, type);
+            assertThat(body).doesNotContain("{{").doesNotContain("[[");
+            if ("APPOINTMENT_CONFIRMED".equals(t.get("code")) && "IN_APP".equals(t.get("channel"))) {
+                assertThat(body).startsWith("Rescheduled: ").contains("at Medispring <Multispeciality>, OPD 2").contains("Paid online (ref MOCK-1)");
+            }
+            if ("APPOINTMENT_CONFIRMED".equals(t.get("code")) && "EMAIL".equals(t.get("channel"))) {
+                assertThat(body).contains("Medispring &lt;Multispeciality&gt;").contains("Road 1, Hyderabad"); // escaped in HTML
+            }
+        }
+    }
+
+    /** Local QA 5 Dec 2026: patients were not told that a summary was ready, or that a family member was admitted. */
+    @Test
+    void summaryAndAdmissionNoticesHaveInAppAndPushTemplates() {
+        var renderer = new com.tattvamedha.moms.notification.util.TemplateRenderer();
+        for (String code : List.of("RECORD_SUMMARY_READY", "ADMISSION_UPDATE")) {
+            for (String channel : List.of("IN_APP", "PUSH")) {
+                var t = jdbc.queryForMap("select subject_template, body_template from notification_templates "
+                        + "where tenant_id is null and hospital_id is null and code = ? and channel = ? and locale = 'en-IN'", code, channel);
+                var vars = java.util.Map.<String, Object>of("summaryKind", "Visit summary", "update", "Admitted to hospital", "patientName", "QA Aarav Childtest");
+                String body = renderer.render((String) t.get("body_template"), vars, com.tattvamedha.moms.notification.entity.enums.TemplateContentType.TEXT);
+                renderer.render((String) t.get("subject_template"), vars, com.tattvamedha.moms.notification.entity.enums.TemplateContentType.TEXT);
+                if (channel.equals("IN_APP")) assertThat(body).contains("QA Aarav Childtest");
+                else assertThat(body).doesNotContain("QA Aarav");   // lock screen: never the patient's name
+                // Without the name the in-app text still reads well.
+                String plain = renderer.render((String) t.get("body_template"), java.util.Map.of("summaryKind", "Visit summary", "update", "Discharged from hospital"),
+                        com.tattvamedha.moms.notification.entity.enums.TemplateContentType.TEXT);
+                assertThat(plain).doesNotContain("{{").doesNotContain("[[");
+            }
+        }
+        assertThat(com.tattvamedha.moms.notification.entity.enums.NotificationType.valueOf("RECORD_SUMMARY_READY")).isNotNull();
+        assertThat(com.tattvamedha.moms.notification.entity.enums.NotificationType.valueOf("ADMISSION_UPDATE")).isNotNull();
+    }
+
+    /** Local QA 5 Dec 2026: reminders due next week, and reminders of a cancelled appointment, showed at once. */
+    @Test
+    void onlyDeliveredMessagesAreInTheInbox() throws Exception {
+        UUID user = UUID.randomUUID();
+        inboxItem(user, 5, false, "DELIVERED");
+        UUID later = inboxItem(user, 1, false, "QUEUED");        // a reminder due next week
+        inboxItem(user, 2, false, "CANCELLED");                  // withdrawn with its appointment
+        String bearer = token(user, List.of("notification.inbox.read", "notification.inbox.update"));
+        assertThat(call("GET", "/api/notifications/v1/inbox", bearer).body()).contains("\"totalElements\":1").contains("Message 5");
+        assertThat(call("GET", "/api/notifications/v1/inbox/unread-count", bearer).body()).contains("\"unreadCount\":1");
+        assertThat(call("POST", "/api/notifications/v1/inbox/read-all", bearer).body()).contains("\"updatedCount\":1");
+        // The scheduled reminder is not marked read before it arrives.
+        assertThat(jdbc.queryForObject("select read_at is null from notification_deliveries where id = ?", Boolean.class, later)).isTrue();
     }
 
     @Test

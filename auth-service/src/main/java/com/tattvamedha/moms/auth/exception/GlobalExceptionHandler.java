@@ -136,18 +136,27 @@ public class GlobalExceptionHandler {
                     "STAFF_IDENTITY_ALREADY_PROVISIONED",
                     "This staff record is already linked to an authentication account. Refresh and synchronize the existing account.");
         }
+        // V48: email and mobile are unique within patient accounts and within staff/administrator accounts.
+        if (message.contains("ux_auth_user_email_patient")) {
+            return new DatabaseConflict("PATIENT_EMAIL_ALREADY_IN_USE",
+                    "A Swastya account already uses this email. Please sign in instead.");
+        }
+        if (message.contains("ux_auth_user_mobile_patient")) {
+            return new DatabaseConflict("PATIENT_MOBILE_ALREADY_IN_USE",
+                    "A Swastya account already uses this mobile number. Please sign in instead.");
+        }
         if (message.contains("normalized_email")
                 || message.contains("auth_user_accounts_normalized_email_key")) {
             return new DatabaseConflict(
                     "STAFF_EMAIL_ALREADY_IN_USE",
-                    "Work email is already used by another authentication account.");
+                    "Work email is already used by another staff or administrator account.");
         }
         if (message.contains("normalized_mobile")
                 || message.contains("mobile_number")
                 || message.contains("auth_user_accounts_normalized_mobile_key")) {
             return new DatabaseConflict(
                     "STAFF_MOBILE_ALREADY_IN_USE",
-                    "Mobile number is already used by another authentication account.");
+                    "Mobile number is already used by another staff or administrator account.");
         }
         if (message.contains("normalized_username")
                 || message.contains("auth_user_accounts_username_key")) {

@@ -209,11 +209,12 @@ public class HealthcareConsumerRegistrationServiceImpl
         if (users.existsByNormalizedUsername(username)) {
             throw new ConflictException("Username already exists");
         }
-        if (users.existsByNormalizedEmail(contacts.normalizedEmail())) {
-            throw new ConflictException("Email already exists");
+        // Only other patient accounts count: a doctor or nurse may also have a patient account with the same contacts.
+        if (users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.PATIENT, contacts.normalizedEmail())) {
+            throw new ConflictException("A Swastya account already uses this email. Please sign in instead.");
         }
-        if (users.existsByNormalizedMobile(contacts.normalizedMobile())) {
-            throw new ConflictException("Mobile number already exists");
+        if (users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.PATIENT, contacts.normalizedMobile())) {
+            throw new ConflictException("A Swastya account already uses this mobile number. Please sign in instead.");
         }
 
         UserAccount user = new UserAccount();
@@ -277,10 +278,10 @@ public class HealthcareConsumerRegistrationServiceImpl
 
     private void ensureIdentifierAvailable(String normalized, DeliveryChannel channel) {
         boolean exists = channel == DeliveryChannel.EMAIL
-                ? users.existsByNormalizedEmail(normalized)
-                : users.existsByNormalizedMobile(normalized);
+                ? users.emailTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.PATIENT, normalized)
+                : users.mobileTaken(com.tattvamedha.moms.auth.entity.enums.AccountKind.PATIENT, normalized);
         if (exists) {
-            throw new ConflictException("An account already exists for the provided contact. Please log in");
+            throw new ConflictException("A Swastya account already exists for this contact. Please sign in, or use Forgot password.");
         }
     }
 

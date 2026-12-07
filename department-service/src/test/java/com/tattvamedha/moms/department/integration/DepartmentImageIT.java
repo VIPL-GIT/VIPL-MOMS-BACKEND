@@ -93,7 +93,8 @@ class DepartmentImageIT {
         send("PUT", "/api/v1/departments/" + id + "/image", "{\"fileId\":\"" + third + "\"}", token(List.of("department.read")), 403);
         verify(files, never()).attach(any(), eq(third), any(), any());
 
-        assertThat(json.readTree(send("DELETE", "/api/v1/departments/" + id + "/image", null, admin, 200)).path("imageFileId").isNull()).isTrue();
+        JsonNode cleared = json.readTree(send("DELETE", "/api/v1/departments/" + id + "/image", null, admin, 200)).path("imageFileId");
+        assertThat(cleared.isNull() || cleared.isMissingNode()).isTrue(); // empty fields are left out (6 Dec 2026)
         verify(files).retire(any(), eq(second), eq(id));
         assertThat(jdbc.queryForObject("select image_file_id from departments where id = ?", UUID.class, id)).isNull();
     }
