@@ -42,6 +42,23 @@ public interface TeleReferralRepository extends JpaRepository<TeleReferral, UUID
     @Query("SELECT r.id FROM TeleReferral r WHERE r.status = com.tattvamedha.moms.telemedicine.entity.enums.TeleReferralStatus.REQUESTED AND r.dueAt < :now AND r.overdueNotified = FALSE ORDER BY r.dueAt")
     List<UUID> overdueIds(@Param("now") Instant now, Pageable page);
 
+    /** Referrals raised per referring facility. Rows: hospitalId, count. */
+    @Query(value = """
+            SELECT from_hospital_id, COUNT(*) FROM tele_referrals
+            WHERE tenant_id = :tenantId AND created_at >= CAST(:from AS date) AND created_at < CAST(:to AS date) + 1
+            GROUP BY from_hospital_id
+            """, nativeQuery = true)
+    List<Object[]> sentBySpoke(@Param("tenantId") UUID tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** Referrals per AAM service package (not cancelled). Rows: package, count. */
+    @Query(value = """
+            SELECT service_package, COUNT(*) FROM tele_referrals
+            WHERE tenant_id = :tenantId AND created_at >= CAST(:from AS date) AND created_at < CAST(:to AS date) + 1
+              AND service_package IS NOT NULL AND status <> 'CANCELLED'
+            GROUP BY service_package
+            """, nativeQuery = true)
+    List<Object[]> byServicePackage(@Param("tenantId") UUID tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /** Per receiving hub. Rows: hospitalId, name, received, advised, declined, open, overdue, response minutes sum, responded. */
     @Query(value = """
             SELECT to_hospital_id, MAX(to_hospital_name),

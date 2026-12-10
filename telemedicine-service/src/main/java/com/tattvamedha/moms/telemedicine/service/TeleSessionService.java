@@ -228,6 +228,21 @@ public class TeleSessionService {
         return SessionResponse.of(s);
     }
 
+    /** Tags the consultation with its Ayushman Arogya Mandir service package (also after it has ended, for reporting). */
+    @Transactional
+    public SessionResponse tagServicePackage(UUID id, com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage) {
+        Scope scope = scopes.hospitalScope();
+        TeleSession s = find(scope, id);
+        if (s.getStatus() == SessionStatus.CANCELLED) {
+            throw new InvalidStateTransitionException("SESSION_CANCELLED", "This teleconsultation was cancelled.");
+        }
+        if (s.getServicePackage() != servicePackage) {
+            s.setServicePackage(servicePackage);
+            log(s, "SERVICE_PACKAGE_TAGGED", ParticipantRole.STAFF, scope.actor(), servicePackage == null ? "cleared" : servicePackage.name());
+        }
+        return SessionResponse.of(s);
+    }
+
     @Transactional
     public SessionResponse end(UUID id, String note) {
         Scope scope = scopes.hospitalScope();

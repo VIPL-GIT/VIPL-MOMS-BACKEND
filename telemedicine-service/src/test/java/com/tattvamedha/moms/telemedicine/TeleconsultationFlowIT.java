@@ -194,5 +194,19 @@ class TeleconsultationFlowIT {
                 .andExpect(jsonPath("$.data.total").value(1))
                 .andExpect(jsonPath("$.data.completed").value(1))
                 .andExpect(jsonPath("$.data.facilities[0].hospitalName").value("Govt Medical College"));
+
+        // 7. AAM service package can be tagged after the call; the completed call is on the patient's timeline.
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/telemedicine/sessions/" + id + "/service-package")
+                        .with(staff(doctor, "appointment.consult")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"servicePackage\":\"NON_COMMUNICABLE_DISEASES\"}"))
+                .andExpect(jsonPath("$.data.servicePackage").value("NON_COMMUNICABLE_DISEASES"));
+        var service = jwt().jwt(j -> j.subject(UUID.randomUUID().toString()).claim("tokenType", "SERVICE"))
+                .authorities(new SimpleGrantedAuthority("internal.service"));
+        mvc.perform(get("/api/v1/telemedicine/internal/history/events?patientId=" + patient + "&hospitalId=" + medicalCollege + "&patientAudience=true")
+                        .with(service).header("X-Tenant-Id", tenant.toString()).header("X-Hospital-Id", medicalCollege.toString()))
+                .andExpect(jsonPath("$.data.events[0].eventType").value("TELECONSULTATION_COMPLETED"))
+                .andExpect(jsonPath("$.data.events[0].summary").value(containsString("Asha Rao")));
+        mvc.perform(get("/api/v1/telemedicine/dashboard").param("from", today).param("to", today).with(orgAdmin("hospital.read")))
+                .andExpect(jsonPath("$.data.servicePackages[0].teleconsultations").value(1));
     }
 }

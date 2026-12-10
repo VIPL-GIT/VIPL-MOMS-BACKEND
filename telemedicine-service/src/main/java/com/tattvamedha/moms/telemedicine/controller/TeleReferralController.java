@@ -119,6 +119,20 @@ public class TeleReferralController {
         return ApiResponse.ok("TELE_REFERRAL_CANCELLED", "Referral cancelled.", service.cancel(id, r.reason()));
     }
 
+    @PostMapping("/{id}/pmjay")
+    @Operation(summary = "Record the patient's PM-JAY (Ayushman Bharat) cover, as checked by staff")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'appointment.consult', 'appointment.checkin', 'billing.payer.manage')")
+    public ApiResponse<ReferralResponse> pmjay(@PathVariable UUID id, @Valid @RequestBody PmjayRequest r) {
+        return ApiResponse.ok("TELE_REFERRAL_PMJAY_RECORDED", "PM-JAY status recorded.", service.recordPmjay(id, r));
+    }
+
+    @GetMapping("/{id}/transfer-options")
+    @Operation(summary = "Hospitals above the referring facility, with PM-JAY empanelment, for a transfer")
+    @PreAuthorize(READ)
+    public ApiResponse<List<TransferOption>> transferOptions(@PathVariable UUID id) {
+        return ApiResponse.ok(service.transferOptions(id));
+    }
+
     /** Hub: the accepted specialist (moderator). Spoke: the health worker with the patient. Personal token, no-store. */
     @PostMapping("/{id}/join")
     @PreAuthorize("hasAnyAuthority('appointment.consult', 'treatment.encounter.manage', 'appointment.checkin')")

@@ -62,7 +62,8 @@ public class PatientTimelineService {
             new String[] {"radiology-service", "/api/v1/radiology", "Radiology"},
             new String[] {"pharmacy-service", "/api/v1/pharmacy", "Pharmacy"},
             new String[] {"billing-service", "/api/v1/billing", "Billing"},
-            new String[] {"records-service", "/api/v1/records", "Medical records"});
+            new String[] {"records-service", "/api/v1/records", "Medical records"},
+            new String[] {"telemedicine-service", "/api/v1/telemedicine", "Telemedicine"});
 
     public record Timeline(List<com.tattvamedha.moms.common.history.HistoryEvent> events, String nextCursor,
                            List<String> unavailable, List<UUID> hospitalIds, List<HospitalName> hospitals,

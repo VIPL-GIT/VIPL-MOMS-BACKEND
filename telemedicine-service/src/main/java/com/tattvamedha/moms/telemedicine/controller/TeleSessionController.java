@@ -7,6 +7,7 @@ import com.tattvamedha.moms.telemedicine.dto.TeleDtos.EndSessionRequest;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.ModeRequest;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.OpenSessionRequest;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.SessionEventResponse;
+import com.tattvamedha.moms.telemedicine.dto.TeleDtos.ServicePackageRequest;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.SessionResponse;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.StaffJoinRequest;
 import com.tattvamedha.moms.telemedicine.entity.enums.SessionStatus;
@@ -91,6 +92,13 @@ public class TeleSessionController {
     public ResponseEntity<ApiResponse<JoinTicket>> join(@PathVariable UUID id, @RequestBody(required = false) StaffJoinRequest r) {
         JoinTicket ticket = service.staffJoin(id, r == null ? null : r.role(), r == null ? null : r.audioOnly());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.ok(ticket));
+    }
+
+    @PatchMapping("/{id}/service-package")
+    @Operation(summary = "Tag the Ayushman Arogya Mandir service package (AAM reporting)")
+    @PreAuthorize("hasAnyAuthority('appointment.consult', 'appointment.checkin')")
+    public ApiResponse<SessionResponse> servicePackage(@PathVariable UUID id, @RequestBody ServicePackageRequest r) {
+        return ApiResponse.ok("TELE_SERVICE_PACKAGE_TAGGED", "Service package saved.", service.tagServicePackage(id, r.servicePackage()));
     }
 
     @PatchMapping("/{id}/mode")

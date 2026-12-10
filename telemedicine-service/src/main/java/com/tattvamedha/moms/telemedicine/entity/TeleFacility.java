@@ -38,4 +38,10 @@ public class TeleFacility extends TenantScopedEntity {
 
     @Column(name = "active", nullable = false)
     private boolean active = true;
+
+    @Column(name = "pmjay_empanelled", nullable = false)
+    private boolean pmjayEmpanelled;
+
+    @Column(name = "aam_designated", nullable = false)
+    private boolean aamDesignated;
 }

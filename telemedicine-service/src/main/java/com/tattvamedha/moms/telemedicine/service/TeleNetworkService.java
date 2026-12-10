@@ -89,6 +89,12 @@ public class TeleNetworkService {
         f.setHfrId(blankToNull(r.hfrId()));
         f.setDistrict(blankToNull(r.district()));
         f.setActive(active);
+        if (r.pmjayEmpanelled() != null) {
+            f.setPmjayEmpanelled(r.pmjayEmpanelled());
+        }
+        if (r.aamDesignated() != null) {
+            f.setAamDesignated(r.aamDesignated());
+        }
         f = facilities.saveAndFlush(f);
         audit.record(tenantId, hospitalId, AuditCategory.DATA_CHANGE, "TELE_NETWORK_FACILITY_SAVED", "TeleFacility",
                 f.getId(), null, "Telemedicine network: " + f.getHospitalName() + " as " + f.getFacilityLevel());

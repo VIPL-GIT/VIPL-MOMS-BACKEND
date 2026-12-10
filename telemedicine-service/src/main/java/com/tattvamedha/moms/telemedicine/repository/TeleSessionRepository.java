@@ -45,4 +45,12 @@ public interface TeleSessionRepository extends JpaRepository<TeleSession, UUID> 
             GROUP BY hospital_id, status
             """, nativeQuery = true)
     List<Object[]> summarise(@Param("tenantId") UUID tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** Completed teleconsultations per AAM service package. Rows: package, count. */
+    @Query(value = """
+            SELECT service_package, COUNT(*) FROM tele_sessions
+            WHERE tenant_id = :tenantId AND scheduled_date BETWEEN :from AND :to AND service_package IS NOT NULL AND status = 'ENDED'
+            GROUP BY service_package
+            """, nativeQuery = true)
+    List<Object[]> byServicePackage(@Param("tenantId") UUID tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 }

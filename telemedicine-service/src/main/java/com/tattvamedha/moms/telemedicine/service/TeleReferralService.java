@@ -191,6 +191,10 @@ public class TeleReferralService {
         }
         r.setConsentMode(req.consentMode());
         r.setConsentRecordedAt(now);
+        r.setServicePackage(req.servicePackage());
+        if (req.pmjayStatus() != null && req.pmjayStatus() != com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.NOT_CHECKED) {
+            applyPmjay(r, req.pmjayStatus(), req.pmjayBeneficiaryId(), now);
+        }
         r.setReferredByUserId(actor.userId());
         r.setReferredByStaffId(actor.staffId());
         r.setReferredByName(ActorResolver.currentDisplayName());
@@ -360,6 +364,56 @@ public class TeleReferralService {
         return sessionService.admit(s, ParticipantRole.ASSISTANT, scope.actor(), audioOnly);
     }
 
+    // ------------------------------------------------------------------ Ayushman Bharat (PM-JAY)
+
+    /**
+     * Records the patient's PM-JAY cover as checked by staff on either side (the spoke at referral, or the hub's Arogya
+     * Mitra before a transfer). Allowed until the referral is closed, cancelled or declined.
+     */
+    @Transactional
+    public ReferralResponse recordPmjay(UUID id, PmjayRequest req) {
+        Scope scope = scopes.hospitalScope();
+        TeleReferral r = referrals.lock(id, scope.tenantId()).orElseThrow(() -> new ResourceNotFoundException("Referral"));
+        String side = side(scope, r);
+        if (r.getStatus() == TeleReferralStatus.CLOSED || r.getStatus() == TeleReferralStatus.CANCELLED
+                || r.getStatus() == TeleReferralStatus.DECLINED) {
+            throw new InvalidStateTransitionException("REFERRAL_CLOSED", "This referral is " + r.getStatus().name().toLowerCase() + ".");
+        }
+        applyPmjay(r, req.status(), req.beneficiaryId(), clock.instant());
+        log(r, scope.hospitalId(), "PMJAY_STATUS_RECORDED", scope.actor(), req.status().name());
+        audit.record(r.getTenantId(), scope.hospitalId(), AuditCategory.DATA_CHANGE, "TELE_REFERRAL_PMJAY_RECORDED", "TeleReferral",
+                r.getId(), r.getPatientId(), "PM-JAY status recorded: " + req.status().name());
+        return view(r, side);
+    }
+
+    /** Where the patient could be transferred: the hubs above the referring facility, nearest first, with PM-JAY empanelment. */
+    @Transactional(readOnly = true)
+    public List<TransferOption> transferOptions(UUID id) {
+        Scope scope = scopes.hospitalScope();
+        TeleReferral r = referrals.findById(id).filter(x -> x.getTenantId().equals(scope.tenantId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Referral"));
+        side(scope, r);
+        List<TeleFacility> chain = hubChain(scope.tenantId(), r.getFromHospitalId());
+        List<TransferOption> out = new ArrayList<>();
+        for (int i = 0; i < chain.size(); i++) {
+            TeleFacility f = chain.get(i);
+            out.add(new TransferOption(f.getHospitalId(), f.getHospitalName(), f.getFacilityLevel(), f.getDistrict(), i + 1,
+                    f.isPmjayEmpanelled(), f.getHospitalId().equals(r.getToHospitalId())));
+        }
+        return out;
+    }
+
+    private void applyPmjay(TeleReferral r, com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus status, String beneficiaryId, Instant now) {
+        String id = blankToNull(beneficiaryId);
+        if (status == com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.BENEFICIARY && id == null) {
+            throw new BusinessRuleException("PMJAY_ID_REQUIRED", "Enter the PM-JAY ID from the Ayushman card or the beneficiary portal.");
+        }
+        r.setPmjayStatus(status);
+        r.setPmjayBeneficiaryId(status == com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.BENEFICIARY ? id.toUpperCase() : null);
+        r.setPmjayCheckedAt(status == com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.NOT_CHECKED ? null : now);
+        r.setPmjayCheckedByName(status == com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.NOT_CHECKED ? null : ActorResolver.currentDisplayName());
+    }
+
     // ------------------------------------------------------------------ escalation job
 
     /** One overdue referral: escalated to the next hub, or (at the top / after the limit) flagged once. */
@@ -444,6 +498,7 @@ public class TeleReferralService {
         if (r.getMode() == ReferralMode.LIVE && r.getSessionId() == null) {
             TeleSession s = sessionService.openForReferral(r.getTenantId(), r.getToHospitalId(), r.getId(), r.getReferralNumber(),
                     r.getPatientId(), r.getPatientName(), r.getPatientUhid(), doctor, name, r.getConsentMode(), r.getConsentRecordedAt());
+            s.setServicePackage(r.getServicePackage());
             r.setSessionId(s.getId());
         }
         if (doctorId != null && !doctorId.equals(actor.staffId())) {

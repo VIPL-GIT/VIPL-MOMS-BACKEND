@@ -4,6 +4,7 @@ import com.tattvamedha.moms.common.exception.BusinessRuleException;
 import com.tattvamedha.moms.common.security.ScopeResolver;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.DashboardResponse;
 import com.tattvamedha.moms.telemedicine.dto.TeleDtos.FacilityStats;
+import com.tattvamedha.moms.telemedicine.dto.TeleDtos.PackageStats;
 import com.tattvamedha.moms.telemedicine.entity.TeleFacility;
 import com.tattvamedha.moms.telemedicine.repository.TeleFacilityRepository;
 import com.tattvamedha.moms.telemedicine.repository.TeleSessionRepository;
@@ -67,6 +68,11 @@ public class TeleDashboardService {
             c[4] += ((Number) row[4]).longValue();
             minutes.merge(hospital, ((Number) row[3]).doubleValue(), Double::sum);
         }
+        Map<UUID, Long> sent = new HashMap<>();
+        for (Object[] row : referrals.sentBySpoke(tenantId, from, to)) {
+            sent.put((UUID) row[0], ((Number) row[1]).longValue());
+            counts.computeIfAbsent((UUID) row[0], k -> new long[5]);   // a spoke that only refers still gets a row
+        }
         List<FacilityStats> rows = new ArrayList<>();
         long total = 0, completed = 0, cancelled = 0, open = 0, timed = 0;
         double allMinutes = 0;
@@ -76,7 +82,8 @@ public class TeleDashboardService {
             double m = minutes.getOrDefault(e.getKey(), 0d);
             rows.add(new FacilityStats(e.getKey(), f == null ? null : f.getHospitalName(),
                     f == null ? null : f.getFacilityLevel(), f == null ? null : f.getDistrict(),
-                    c[0], c[1], c[2], c[3], c[4] == 0 ? null : round(m / c[4])));
+                    c[0], c[1], c[2], c[3], c[4] == 0 ? null : round(m / c[4]),
+                    f != null && f.isAamDesignated(), sent.getOrDefault(e.getKey(), 0L)));
             total += c[0];
             completed += c[1];
             cancelled += c[2];
@@ -94,8 +101,20 @@ public class TeleDashboardService {
                     responded == 0 ? null : round(((Number) row[7]).doubleValue() / responded)));
         }
         hubs.sort(Comparator.comparingLong(com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats::received).reversed());
+        Map<com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage, long[]> pk = new java.util.EnumMap<>(
+                com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage.class);
+        for (Object[] row : sessions.byServicePackage(tenantId, from, to)) {
+            pk.computeIfAbsent(com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage.valueOf((String) row[0]), k -> new long[2])[0]
+                    += ((Number) row[1]).longValue();
+        }
+        for (Object[] row : referrals.byServicePackage(tenantId, from, to)) {
+            pk.computeIfAbsent(com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage.valueOf((String) row[0]), k -> new long[2])[1]
+                    += ((Number) row[1]).longValue();
+        }
+        List<PackageStats> packages = pk.entrySet().stream()
+                .map(e -> new PackageStats(e.getKey(), e.getValue()[0], e.getValue()[1])).toList();
         return new DashboardResponse(from, to, total, completed, cancelled, open,
-                timed == 0 ? null : round(allMinutes / timed), rows, hubs);
+                timed == 0 ? null : round(allMinutes / timed), rows, hubs, packages);
     }
 
     private static double round(double v) {

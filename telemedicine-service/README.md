@@ -120,10 +120,33 @@ overdue and the average minutes to accept.
 | `moms.telemedicine.referral.max-escalations` | `MOMS_TELE_REFERRAL_MAX_ESCALATIONS` | `2` |
 | `moms.telemedicine.referral.job-interval` | `MOMS_TELE_REFERRAL_JOB_INTERVAL` | `PT1M` |
 
+## Phase 3: Ayushman Bharat
+
+- **ABDM (ABHA):**
+  - A timeline endpoint (`/api/v1/telemedicine/internal/history/events`, service token only) reports completed
+    teleconsultations and referrals with advice.
+  - integration-service reads it, so **specialist advice becomes an OP-consultation care context** at the referring
+    facility, which the patient can link to their ABHA.
+  - healthcare-consumer-service reads it for the patient's clinical history.
+- **Ayushman Arogya Mandir (AAM):**
+  - Facilities can be marked AAM-designated.
+  - Teleconsultations (`PATCH /sessions/{id}/service-package`) and referrals can be tagged with one of the 13 CPHC
+    service packages.
+  - The dashboard adds referrals sent per facility and counts per service package.
+- **PM-JAY:**
+  - Network hospitals can be marked empanelled.
+  - A referral records the patient's PM-JAY status and ID as checked by staff (`POST /referrals/{id}/pmjay`; also
+    `billing.payer.manage`). An ABHA number is never treated as proof of cover.
+  - `GET /referrals/{id}/transfer-options` lists the hospitals above the referring facility with their empanelment,
+    so a recommended transfer can go where treatment is cashless.
+  - Online beneficiary checks need the state's NHA onboarding and are not included.
+
+See [TESTING.md](TESTING.md) for automated tests and the manual test scripts.
+
 ## Next phases (not in this service yet)
 
 1. **Store-and-forward and devices:** images, tele-ECG, reports reviewed later by the hub.
-2. **Ayushman Bharat:** PM-JAY eligibility and referral to empanelled hospitals; AAM service-package tagging;
-   ABDM care-context linking of teleconsultation records; HMIS / NCD reporting.
+2. **Ayushman Bharat, further:** online PM-JAY beneficiary check and pre-authorisation (NHA TMS) once the state is
+   onboarded; HMIS / NCD portal reporting.
 3. **Messages:** a dedicated teleconsultation SMS / WhatsApp template with the join link (needs a template in
    notification-service). The patient app page to link to is `/patient/teleconsult/{appointmentId}?hospitalId={hospitalId}`.

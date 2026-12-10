@@ -112,4 +112,8 @@ public class TeleSession extends HospitalScopedEntity {
 
     @Column(name = "cancelled_reason", length = 500)
     private String cancelledReason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "service_package", length = 40)
+    private com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage;
 }

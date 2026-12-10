@@ -165,4 +165,22 @@ public class TeleReferral extends TenantScopedEntity {
 
     @Column(name = "closed_at")
     private Instant closedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "service_package", length = 40)
+    private com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pmjay_status", nullable = false, length = 20)
+    private com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus pmjayStatus =
+            com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus.NOT_CHECKED;
+
+    @Column(name = "pmjay_beneficiary_id", length = 30)
+    private String pmjayBeneficiaryId;
+
+    @Column(name = "pmjay_checked_at")
+    private Instant pmjayCheckedAt;
+
+    @Column(name = "pmjay_checked_by_name", length = 200)
+    private String pmjayCheckedByName;
 }

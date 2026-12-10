@@ -31,6 +31,10 @@ public final class TeleDtos {
                                      Boolean notifyPatient) {
     }
 
+    /** Ayushman Arogya Mandir service package of the consultation; empty clears it. */
+    public record ServicePackageRequest(com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage) {
+    }
+
     public record ConsentRequest(@NotNull(message = "Say how consent was obtained") ConsentMode mode) {
     }
 
@@ -54,8 +58,8 @@ public final class TeleDtos {
                                   SessionStatus status, String provider, ConsentMode consentMode,
                                   Instant consentRecordedAt, Instant doctorJoinedAt, Instant patientJoinedAt,
                                   Instant assistedJoinedAt, Instant startedAt, Instant endedAt, String endNote,
-                                  String cancelledReason, Long durationMinutes, UUID referralId, Instant createdAt,
-                                  long version) {
+                                  String cancelledReason, Long durationMinutes, UUID referralId,
+                                  com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage, Instant createdAt, long version) {
 
         public static SessionResponse of(TeleSession s) {
             Long minutes = s.getStartedAt() != null && s.getEndedAt() != null
@@ -66,7 +70,7 @@ public final class TeleDtos {
                     s.getScheduledStart(), s.getScheduledEnd(), s.getMode(), s.getStatus(), s.getProvider().name(),
                     s.getConsentMode(), s.getConsentRecordedAt(), s.getDoctorJoinedAt(), s.getPatientJoinedAt(),
                     s.getAssistedJoinedAt(), s.getStartedAt(), s.getEndedAt(), s.getEndNote(), s.getCancelledReason(),
-                    minutes, s.getReferralId(), s.getCreatedAt(), s.getVersion());
+                    minutes, s.getReferralId(), s.getServicePackage(), s.getCreatedAt(), s.getVersion());
         }
     }
 
@@ -95,28 +99,37 @@ public final class TeleDtos {
                                   Boolean hub,
                                   @Size(max = 40) @Pattern(regexp = "^[A-Za-z0-9_-]*$", message = "HFR ID may contain letters, digits, - and _ only") String hfrId,
                                   @Size(max = 120) String district,
-                                  Boolean active) {
+                                  Boolean active,
+                                  Boolean pmjayEmpanelled,
+                                  Boolean aamDesignated) {
     }
 
     public record FacilityResponse(UUID id, UUID hospitalId, String hospitalName, FacilityLevel facilityLevel,
                                    UUID parentHospitalId, String parentHospitalName, boolean hub, String hfrId,
-                                   String district, boolean active, long spokes, long version) {
+                                   String district, boolean active, boolean pmjayEmpanelled, boolean aamDesignated,
+                                   long spokes, long version) {
 
         public static FacilityResponse of(TeleFacility f, String parentName, long spokes) {
             return new FacilityResponse(f.getId(), f.getHospitalId(), f.getHospitalName(), f.getFacilityLevel(),
                     f.getParentHospitalId(), parentName, f.isHub(), f.getHfrId(), f.getDistrict(), f.isActive(),
-                    spokes, f.getVersion());
+                    f.isPmjayEmpanelled(), f.isAamDesignated(), spokes, f.getVersion());
         }
     }
 
     // ------------------------------------------------------------------ dashboard
 
     public record FacilityStats(UUID hospitalId, String hospitalName, FacilityLevel facilityLevel, String district,
-                                long total, long completed, long cancelled, long open, Double averageMinutes) {
+                                long total, long completed, long cancelled, long open, Double averageMinutes,
+                                boolean aamDesignated, long referralsSent) {
+    }
+
+    /** Teleconsultations and referrals per Ayushman Arogya Mandir service package (untagged ones are not counted). */
+    public record PackageStats(com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage, long teleconsultations, long referrals) {
     }
 
     public record DashboardResponse(LocalDate from, LocalDate to, long total, long completed, long cancelled,
                                     long open, Double averageMinutes, List<FacilityStats> facilities,
-                                    List<com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats> referrals) {
+                                    List<com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats> referrals,
+                                    List<PackageStats> servicePackages) {
     }
 }

@@ -38,7 +38,22 @@ public final class ReferralDtos {
                                         @Size(max = 4000) String history,
                                         @Size(max = 1000) String vitals,
                                         @Size(max = 500) String provisionalDiagnosis,
-                                        @Size(max = 1000) String question) {
+                                        @Size(max = 1000) String question,
+                                        com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage,
+                                        com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus pmjayStatus,
+                                        @Size(max = 30) @jakarta.validation.constraints.Pattern(regexp = "^[A-Za-z0-9-]*$",
+                                                message = "PM-JAY ID may contain letters, digits and - only") String pmjayBeneficiaryId) {
+    }
+
+    /** PM-JAY cover as checked by staff (beneficiary identification system or Ayushman card). */
+    public record PmjayRequest(@NotNull(message = "Choose the PM-JAY status") com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus status,
+                               @Size(max = 30) @jakarta.validation.constraints.Pattern(regexp = "^[A-Za-z0-9-]*$",
+                                       message = "PM-JAY ID may contain letters, digits and - only") String beneficiaryId) {
+    }
+
+    /** A hospital above the referring facility where the patient could be transferred, with PM-JAY empanelment. */
+    public record TransferOption(UUID hospitalId, String hospitalName, FacilityLevel facilityLevel, String district,
+                                 int distance, boolean pmjayEmpanelled, boolean currentHub) {
     }
 
     /** {@code doctorId}: a roster doctor to assign (coordinator, needs appointment.manage); empty = the caller. */
@@ -72,7 +87,9 @@ public final class ReferralDtos {
                                    String advice, String suggestedMedicines, String investigations, String followUp,
                                    boolean transferRecommended, Instant advisedAt, String declineReason,
                                    String cancelReason, String closingNote, Instant closedAt, Instant createdAt,
-                                   long version, String side) {
+                                   long version, String side, com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage,
+                                   com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus pmjayStatus, String pmjayBeneficiaryId, Instant pmjayCheckedAt,
+                                   String pmjayCheckedByName) {
 
         /** {@code side}: SPOKE or HUB, as seen by the caller's hospital. */
         public static ReferralResponse of(TeleReferral r, Instant now, String side) {
@@ -87,7 +104,8 @@ public final class ReferralDtos {
                     r.getAssignedDoctorName(), r.getAcceptedAt(), r.getSessionId(), r.getAssessment(), r.getAdvice(),
                     r.getSuggestedMedicines(), r.getInvestigations(), r.getFollowUp(), r.isTransferRecommended(),
                     r.getAdvisedAt(), r.getDeclineReason(), r.getCancelReason(), r.getClosingNote(), r.getClosedAt(),
-                    r.getCreatedAt(), r.getVersion(), side);
+                    r.getCreatedAt(), r.getVersion(), side, r.getServicePackage(), r.getPmjayStatus(),
+                    r.getPmjayBeneficiaryId(), r.getPmjayCheckedAt(), r.getPmjayCheckedByName());
         }
     }
 

@@ -46,7 +46,8 @@ public class CareContextService {
             new String[] {"treatment-service", "/api/v1/treatments", "CONSULTATION,PRESCRIPTION"},
             new String[] {"laboratory-service", "/api/v1/laboratory", "INVESTIGATION"},
             new String[] {"radiology-service", "/api/v1/radiology", "INVESTIGATION"},
-            new String[] {"admission-service", "/api/v1/admissions", "ADMISSION"});
+            new String[] {"admission-service", "/api/v1/admissions", "ADMISSION"},
+            new String[] {"telemedicine-service", "/api/v1/telemedicine", "REFERRAL"});
 
     /** Timeline event type → reference prefix, HI type and label. */
     static final Map<String, String[]> ELIGIBLE = Map.of(
@@ -54,7 +55,8 @@ public class CareContextService {
             "PRESCRIPTION_ISSUED", new String[] {"RX", "Prescription", "Prescription"},
             "LAB_RESULT_VERIFIED", new String[] {"LAB", "DiagnosticReport", "Lab report"},
             "IMAGING_REPORT_VERIFIED", new String[] {"RAD", "DiagnosticReport", "Imaging report"},
-            "DISCHARGED", new String[] {"IPD", "DischargeSummary", "Discharge summary"});
+            "DISCHARGED", new String[] {"IPD", "DischargeSummary", "Discharge summary"},
+            "TELE_REFERRAL_ADVISED", new String[] {"TELE", "OPConsultation", "Teleconsultation advice"});
 
     private final JdbcTemplate jdbc;
     private final InternalServiceClient services;
