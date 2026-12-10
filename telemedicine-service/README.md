@@ -85,4 +85,4 @@ MOMS_IT_DB_URL=jdbc:postgresql://localhost:5432/telemedicine_it \
 3. **Ayushman Bharat:** PM-JAY eligibility and referral to empanelled hospitals; AAM service-package tagging;
    ABDM care-context linking of teleconsultation records; HMIS / NCD reporting.
 4. **Messages:** a dedicated teleconsultation SMS / WhatsApp template with the join link (needs a template in
-   notification-service).
+   notification-service). The patient app page to link to is `/patient/teleconsult/{appointmentId}?hospitalId={hospitalId}`.

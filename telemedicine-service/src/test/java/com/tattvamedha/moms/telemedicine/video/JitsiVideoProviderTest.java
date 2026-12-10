@@ -21,7 +21,7 @@ class JitsiVideoProviderTest {
     private static final String SECRET = "jitsi-test-secret-that-is-at-least-32-bytes-long";
 
     private static TelemedicineProperties props(String secret) {
-        return new TelemedicineProperties(null, new TelemedicineProperties.Jitsi("https://meet.example.gov.in/", "moms", secret, 60), null, null);
+        return new TelemedicineProperties(null, new TelemedicineProperties.Jitsi("https://meet.example.gov.in/", "moms", secret, 60), null);
     }
 
     @Test

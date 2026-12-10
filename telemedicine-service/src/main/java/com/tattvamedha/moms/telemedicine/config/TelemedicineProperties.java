@@ -5,14 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** {@code moms.telemedicine.*} settings. See application.yml for the environment variables. */
 @ConfigurationProperties(prefix = "moms.telemedicine")
-public record TelemedicineProperties(VideoProviderType provider, Jitsi jitsi, Integer patientEarlyJoinMinutes,
-                                     String patientJoinLink) {
+public record TelemedicineProperties(VideoProviderType provider, Jitsi jitsi, Integer patientEarlyJoinMinutes) {
 
     public TelemedicineProperties {
         provider = provider == null ? VideoProviderType.JITSI : provider;
         jitsi = jitsi == null ? new Jitsi(null, null, null, null) : jitsi;
         patientEarlyJoinMinutes = patientEarlyJoinMinutes == null ? 15 : Math.max(0, Math.min(120, patientEarlyJoinMinutes));
-        patientJoinLink = patientJoinLink == null || patientJoinLink.isBlank() ? "/patient/teleconsult/{sessionId}" : patientJoinLink;
     }
 
     public record Jitsi(String baseUrl, String appId, String appSecret, Integer tokenMinutes) {
@@ -26,9 +24,5 @@ public record TelemedicineProperties(VideoProviderType provider, Jitsi jitsi, In
         public boolean tokenAuth() {
             return !appSecret.isBlank();
         }
-    }
-
-    public String patientJoinLink(java.util.UUID sessionId) {
-        return patientJoinLink.replace("{sessionId}", sessionId.toString());
     }
 }

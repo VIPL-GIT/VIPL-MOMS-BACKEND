@@ -65,8 +65,6 @@ moms:
       token-minutes: ${MOMS_TELE_JOIN_TOKEN_MINUTES:120}
     # How early before the appointment time a patient may enter the room.
     patient-early-join-minutes: ${MOMS_TELE_PATIENT_EARLY_JOIN_MINUTES:15}
-    # Patient app page that opens the consultation; {sessionId} is replaced. Sent in the confirmation message.
-    patient-join-link: ${MOMS_TELE_PATIENT_JOIN_LINK:/patient/teleconsult/{sessionId}}
 
 springdoc:
   api-docs:
