@@ -23,6 +23,7 @@
     <toRun name="reporting-service :8099" type="SpringBootApplicationConfigurationType" />
     <toRun name="audit-service :8100" type="SpringBootApplicationConfigurationType" />
     <toRun name="integration-service :8101" type="SpringBootApplicationConfigurationType" />
+    <toRun name="telemedicine-service :8102" type="SpringBootApplicationConfigurationType" />
     <method v="2" />
   </configuration>
 </component>

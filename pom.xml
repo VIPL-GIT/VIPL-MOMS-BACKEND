@@ -48,5 +48,6 @@
         <module>reporting-service</module>
         <module>audit-service</module>
         <module>integration-service</module>
+        <module>telemedicine-service</module>
     </modules>
 </project>

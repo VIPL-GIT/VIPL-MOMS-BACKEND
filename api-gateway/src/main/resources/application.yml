@@ -366,6 +366,15 @@ spring:
                 - Path=/api/integrations/**,/api/v1/integrations/**
 
 
+            # =====================================================
+            # TELEMEDICINE SERVICE
+            # =====================================================
+            - id: telemedicine-service
+              uri: lb://telemedicine-service
+              predicates:
+                - Path=/api/telemedicine/**,/api/v1/telemedicine/**
+
+
 # =============================================================
 # EUREKA CLIENT
 # =============================================================

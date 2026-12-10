@@ -1,0 +1,93 @@
+server:
+  port: ${SERVER_PORT:8102}
+  shutdown: graceful
+
+spring:
+  application:
+    name: telemedicine-service
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/telemedicine_service}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:root}
+    hikari:
+      # 23 services share one PostgreSQL in the default deployment: keep pools small.
+      maximum-pool-size: ${DB_POOL_MAX:8}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      idle-timeout: 300000
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration,classpath:db/platform
+
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+moms:
+  # Subscription entitlements (4 Dec 2026): what the organisation's subscription allows. See EntitlementFilter.
+  entitlement:
+    enabled: ${MOMS_ENTITLEMENT_ENABLED:true}
+    default-feature: OPD_APPOINTMENTS
+    category: CARE
+  platform:
+    enabled: true
+    security:
+      public-api-docs: ${MOMS_PUBLIC_API_DOCS:false}
+  security:
+    jwt-secret: ${MOMS_JWT_SECRET:${JWT_SECRET:MOMS-Development-Secret-Key-Must-Be-At-Least-32-Bytes}}
+    jwt-issuer: ${MOMS_JWT_ISSUER:moms-auth-service}
+  # Telemedicine (Phase 1: teleconsultation). See telemedicine-service/README.md.
+  telemedicine:
+    # Video engine. JITSI = a self-hosted Jitsi Meet server (recommended for State Data Centre hosting).
+    provider: ${MOMS_TELE_PROVIDER:JITSI}
+    jitsi:
+      # Base URL of the Jitsi Meet server, e.g. https://meet.health.example.gov.in (docker-jitsi-meet listens on https://localhost:8443 by default)
+      base-url: ${MOMS_TELE_JITSI_URL:https://localhost:8443}
+      # Token authentication (prosody "token" auth). Leave the secret empty ONLY for local development:
+      # rooms are then joined without a token and the service logs a warning at start-up.
+      app-id: ${MOMS_TELE_JITSI_APP_ID:moms}
+      app-secret: ${MOMS_TELE_JITSI_APP_SECRET:}
+      # How long a join token stays valid. Joining again issues a new one.
+      token-minutes: ${MOMS_TELE_JOIN_TOKEN_MINUTES:120}
+    # How early before the appointment time a patient may enter the room.
+    patient-early-join-minutes: ${MOMS_TELE_PATIENT_EARLY_JOIN_MINUTES:15}
+    # Patient app page that opens the consultation; {sessionId} is replaced. Sent in the confirmation message.
+    patient-join-link: ${MOMS_TELE_PATIENT_JOIN_LINK:/patient/teleconsult/{sessionId}}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+
+logging:
+  structured:
+    format:
+      console: ${LOG_STRUCTURED_FORMAT:}
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-},%X{tenantId:-},%X{hospitalId:-}]"
