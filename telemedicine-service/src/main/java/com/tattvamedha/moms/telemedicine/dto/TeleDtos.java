@@ -54,7 +54,8 @@ public final class TeleDtos {
                                   SessionStatus status, String provider, ConsentMode consentMode,
                                   Instant consentRecordedAt, Instant doctorJoinedAt, Instant patientJoinedAt,
                                   Instant assistedJoinedAt, Instant startedAt, Instant endedAt, String endNote,
-                                  String cancelledReason, Long durationMinutes, Instant createdAt, long version) {
+                                  String cancelledReason, Long durationMinutes, UUID referralId, Instant createdAt,
+                                  long version) {
 
         public static SessionResponse of(TeleSession s) {
             Long minutes = s.getStartedAt() != null && s.getEndedAt() != null
@@ -65,7 +66,7 @@ public final class TeleDtos {
                     s.getScheduledStart(), s.getScheduledEnd(), s.getMode(), s.getStatus(), s.getProvider().name(),
                     s.getConsentMode(), s.getConsentRecordedAt(), s.getDoctorJoinedAt(), s.getPatientJoinedAt(),
                     s.getAssistedJoinedAt(), s.getStartedAt(), s.getEndedAt(), s.getEndNote(), s.getCancelledReason(),
-                    minutes, s.getCreatedAt(), s.getVersion());
+                    minutes, s.getReferralId(), s.getCreatedAt(), s.getVersion());
         }
     }
 
@@ -115,6 +116,7 @@ public final class TeleDtos {
     }
 
     public record DashboardResponse(LocalDate from, LocalDate to, long total, long completed, long cancelled,
-                                    long open, Double averageMinutes, List<FacilityStats> facilities) {
+                                    long open, Double averageMinutes, List<FacilityStats> facilities,
+                                    List<com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats> referrals) {
     }
 }

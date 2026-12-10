@@ -1,0 +1,134 @@
+package com.tattvamedha.moms.telemedicine.dto;
+
+import com.tattvamedha.moms.telemedicine.entity.TeleReferral;
+import com.tattvamedha.moms.telemedicine.entity.TeleReferralEvent;
+import com.tattvamedha.moms.telemedicine.entity.TeleRosterEntry;
+import com.tattvamedha.moms.telemedicine.entity.enums.ConsentMode;
+import com.tattvamedha.moms.telemedicine.entity.enums.FacilityLevel;
+import com.tattvamedha.moms.telemedicine.entity.enums.ReferralMode;
+import com.tattvamedha.moms.telemedicine.entity.enums.ReferralPriority;
+import com.tattvamedha.moms.telemedicine.entity.enums.Specialty;
+import com.tattvamedha.moms.telemedicine.entity.enums.TeleReferralStatus;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.UUID;
+
+/** Requests and responses of spoke-to-hub referrals and hub rosters. */
+public final class ReferralDtos {
+
+    private ReferralDtos() {
+    }
+
+    // ------------------------------------------------------------------ referrals
+
+    public record CreateReferralRequest(@NotNull(message = "Choose the patient") UUID patientId,
+                                        @NotNull(message = "Choose the hub") UUID toHospitalId,
+                                        @NotNull(message = "Choose the specialty") Specialty specialty,
+                                        @NotNull(message = "Choose the priority") ReferralPriority priority,
+                                        @NotNull(message = "Choose live video or written advice") ReferralMode mode,
+                                        @NotNull(message = "Record how the patient consented") ConsentMode consentMode,
+                                        UUID spokeEncounterId,
+                                        @NotBlank(message = "Give the chief complaint") @Size(max = 500) String chiefComplaint,
+                                        @Size(max = 4000) String history,
+                                        @Size(max = 1000) String vitals,
+                                        @Size(max = 500) String provisionalDiagnosis,
+                                        @Size(max = 1000) String question) {
+    }
+
+    /** {@code doctorId}: a roster doctor to assign (coordinator, needs appointment.manage); empty = the caller. */
+    public record AcceptReferralRequest(UUID doctorId, @Size(max = 200) String doctorName) {
+    }
+
+    public record ReasonRequest(@NotBlank(message = "Give a reason") @Size(max = 500) String reason) {
+    }
+
+    public record AdviceRequest(@Size(max = 2000) String assessment,
+                                @NotBlank(message = "Write the advice for the referring doctor") @Size(max = 4000) String advice,
+                                @Size(max = 2000) String suggestedMedicines,
+                                @Size(max = 1000) String investigations,
+                                @Size(max = 500) String followUp,
+                                Boolean transferRecommended) {
+    }
+
+    public record CloseReferralRequest(@Size(max = 500) String note) {
+    }
+
+    public record ReferralResponse(UUID id, String referralNumber, UUID fromHospitalId, String fromHospitalName,
+                                   UUID toHospitalId, String toHospitalName, boolean escalated, int escalationCount,
+                                   Specialty specialty, ReferralPriority priority, ReferralMode mode,
+                                   TeleReferralStatus status, boolean overdue, Instant dueAt,
+                                   UUID patientId, String patientName, String patientUhid, String patientGender,
+                                   LocalDate patientDateOfBirth, String patientMobile, UUID spokeEncounterId,
+                                   String chiefComplaint, String history, String vitals, String provisionalDiagnosis,
+                                   String question, ConsentMode consentMode, Instant consentRecordedAt,
+                                   UUID referredByStaffId, String referredByName, UUID assignedDoctorId,
+                                   String assignedDoctorName, Instant acceptedAt, UUID sessionId, String assessment,
+                                   String advice, String suggestedMedicines, String investigations, String followUp,
+                                   boolean transferRecommended, Instant advisedAt, String declineReason,
+                                   String cancelReason, String closingNote, Instant closedAt, Instant createdAt,
+                                   long version, String side) {
+
+        /** {@code side}: SPOKE or HUB, as seen by the caller's hospital. */
+        public static ReferralResponse of(TeleReferral r, Instant now, String side) {
+            boolean overdue = r.getStatus() == TeleReferralStatus.REQUESTED && r.getDueAt().isBefore(now);
+            return new ReferralResponse(r.getId(), r.getReferralNumber(), r.getFromHospitalId(), r.getFromHospitalName(),
+                    r.getToHospitalId(), r.getToHospitalName(), r.getEscalationCount() > 0, r.getEscalationCount(),
+                    r.getSpecialty(), r.getPriority(), r.getMode(), r.getStatus(), overdue, r.getDueAt(),
+                    r.getPatientId(), r.getPatientName(), r.getPatientUhid(), r.getPatientGender(),
+                    r.getPatientDateOfBirth(), r.getPatientMobile(), r.getSpokeEncounterId(), r.getChiefComplaint(),
+                    r.getHistory(), r.getVitals(), r.getProvisionalDiagnosis(), r.getQuestion(), r.getConsentMode(),
+                    r.getConsentRecordedAt(), r.getReferredByStaffId(), r.getReferredByName(), r.getAssignedDoctorId(),
+                    r.getAssignedDoctorName(), r.getAcceptedAt(), r.getSessionId(), r.getAssessment(), r.getAdvice(),
+                    r.getSuggestedMedicines(), r.getInvestigations(), r.getFollowUp(), r.isTransferRecommended(),
+                    r.getAdvisedAt(), r.getDeclineReason(), r.getCancelReason(), r.getClosingNote(), r.getClosedAt(),
+                    r.getCreatedAt(), r.getVersion(), side);
+        }
+    }
+
+    public record ReferralEventResponse(String eventType, UUID hospitalId, String actorName, String note, Instant occurredAt) {
+
+        public static ReferralEventResponse of(TeleReferralEvent e) {
+            return new ReferralEventResponse(e.getEventType(), e.getHospitalId(), e.getActorName(), e.getNote(), e.getOccurredAt());
+        }
+    }
+
+    /** A hub the caller's facility may refer to, with who is on duty there now. */
+    public record HubOption(UUID hospitalId, String hospitalName, FacilityLevel facilityLevel, String district,
+                            int distance, List<Specialty> specialties, List<OnDuty> onDutyNow) {
+    }
+
+    public record OnDuty(UUID doctorId, String doctorName, Specialty specialty, LocalTime until) {
+    }
+
+    // ------------------------------------------------------------------ roster
+
+    public record RosterRequest(@NotNull(message = "Choose the specialty") Specialty specialty,
+                                @NotNull(message = "Choose the doctor") UUID doctorId,
+                                @Size(max = 200) String doctorName,
+                                DayOfWeek dayOfWeek,
+                                @NotNull(message = "Give the start time") LocalTime startTime,
+                                @NotNull(message = "Give the end time") LocalTime endTime,
+                                Boolean active) {
+    }
+
+    public record RosterResponse(UUID id, Specialty specialty, UUID doctorId, String doctorName, DayOfWeek dayOfWeek,
+                                 LocalTime startTime, LocalTime endTime, boolean active, boolean onDutyNow, long version) {
+
+        public static RosterResponse of(TeleRosterEntry e, boolean onDutyNow) {
+            return new RosterResponse(e.getId(), e.getSpecialty(), e.getDoctorId(), e.getDoctorName(), e.getDayOfWeek(),
+                    e.getStartTime(), e.getEndTime(), e.isActive(), onDutyNow, e.getVersion());
+        }
+    }
+
+    // ------------------------------------------------------------------ dashboard
+
+    public record HubReferralStats(UUID hospitalId, String hospitalName, long received, long advised, long declined,
+                                   long open, long overdue, Double averageMinutesToAccept) {
+    }
+}

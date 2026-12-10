@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 @Configuration
+@org.springframework.scheduling.annotation.EnableScheduling
 public class TelemedicineConfig {
 
     @Bean

@@ -65,6 +65,14 @@ moms:
       token-minutes: ${MOMS_TELE_JOIN_TOKEN_MINUTES:120}
     # How early before the appointment time a patient may enter the room.
     patient-early-join-minutes: ${MOMS_TELE_PATIENT_EARLY_JOIN_MINUTES:15}
+    # Spoke-to-hub referrals (Phase 2): how fast a hub must accept, and escalation to the next hub when it does not.
+    referral:
+      emergency-target: ${MOMS_TELE_REFERRAL_EMERGENCY_TARGET:PT30M}
+      urgent-target: ${MOMS_TELE_REFERRAL_URGENT_TARGET:PT4H}
+      routine-target: ${MOMS_TELE_REFERRAL_ROUTINE_TARGET:PT24H}
+      auto-escalate: ${MOMS_TELE_REFERRAL_AUTO_ESCALATE:true}
+      max-escalations: ${MOMS_TELE_REFERRAL_MAX_ESCALATIONS:2}
+      job-interval: ${MOMS_TELE_REFERRAL_JOB_INTERVAL:PT1M}
 
 springdoc:
   api-docs:

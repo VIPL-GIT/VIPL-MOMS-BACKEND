@@ -28,7 +28,7 @@ public interface TeleSessionRepository extends JpaRepository<TeleSession, UUID> 
     /** Sessions of the patients linked to a MOMS Patient app account, newest first. */
     @Query("""
             SELECT s FROM TeleSession s
-            WHERE s.tenantId = :tenantId AND s.patientId = :patientId AND s.scheduledDate >= :from
+            WHERE s.tenantId = :tenantId AND s.patientId = :patientId AND s.appointmentId IS NOT NULL AND s.scheduledDate >= :from
             ORDER BY s.scheduledDate DESC, s.scheduledStart DESC
             """)
     List<TeleSession> findForPatient(@Param("tenantId") UUID tenantId, @Param("patientId") UUID patientId,

@@ -142,13 +142,22 @@ public class TeleSessionService {
     @Transactional
     public JoinTicket staffJoin(UUID id, ParticipantRole requested, Boolean audioOnly) {
         Scope scope = scopes.hospitalScope();
-        CurrentActor actor = scope.actor();
         TeleSession s = find(scope, id);
-        requireOpen(s);
         ParticipantRole role = requested == null ? ParticipantRole.DOCTOR : requested;
+        if (role == ParticipantRole.DOCTOR) {
+            requireTreatingDoctor(scope.actor(), s);
+        }
+        return admit(s, role, scope.actor(), audioOnly);
+    }
+
+    /**
+     * Admits a staff member whose right to this session the caller has already checked (own hospital, or the spoke
+     * of a referral). DOCTOR is the moderator; ASSISTANT is the health worker with the patient (needs consent).
+     */
+    JoinTicket admit(TeleSession s, ParticipantRole role, CurrentActor actor, Boolean audioOnly) {
+        requireOpen(s);
         Instant now = clock.instant();
         if (role == ParticipantRole.DOCTOR) {
-            requireTreatingDoctor(actor, s);
             s.setDoctorJoinedAt(now);
         } else if (role == ParticipantRole.ASSISTANT) {
             if (s.getConsentMode() == null) {
@@ -167,6 +176,44 @@ public class TeleSessionService {
         String name = role == ParticipantRole.DOCTOR ? doctorDisplayName(s.getDoctorName())
                 : ActorResolver.currentDisplayName() + " (with patient)";
         return video.join(s.getRoomName(), new VideoParticipant(actor.userId(), name, null, role == ParticipantRole.DOCTOR), audio);
+    }
+
+    /** The video room of a LIVE spoke-to-hub referral, held at the hub; consent was recorded at the spoke. */
+    TeleSession openForReferral(UUID tenantId, UUID hubHospitalId, UUID referralId, String referralNumber, UUID patientId,
+                                String patientName, String patientUhid, UUID doctorId, String doctorName,
+                                ConsentMode consent, Instant consentAt) {
+        TeleSession s = new TeleSession();
+        s.setTenantId(tenantId);
+        s.setHospitalId(hubHospitalId);
+        s.setSessionNumber(numbers.next(tenantId, hubHospitalId, "TC"));
+        s.setReferralId(referralId);
+        s.setAppointmentNumber(referralNumber);
+        s.setPatientId(patientId);
+        s.setPatientName(patientName);
+        s.setPatientUhid(patientUhid);
+        s.setDoctorId(doctorId);
+        s.setDoctorName(doctorName);
+        var local = java.time.ZonedDateTime.now(clock.withZone(hospitalZone));
+        s.setScheduledDate(local.toLocalDate());
+        s.setScheduledStart(local.toLocalTime().withNano(0));
+        s.setMode(SessionMode.VIDEO);
+        s.setProvider(video.type());
+        s.setRoomName(video.newRoomName());
+        s.setConsentMode(consent);
+        s.setConsentRecordedAt(consentAt);
+        s = sessions.saveAndFlush(s);
+        log(s, "OPENED", ParticipantRole.DOCTOR, ActorResolver.currentOptional().orElse(null), "Referral " + referralNumber);
+        return s;
+    }
+
+    /** Ends a referral's session when the advice is given (no-op when it is already closed). */
+    void closeQuietly(TeleSession s, String note) {
+        if (s != null && s.getStatus().open()) {
+            s.setStatus(SessionStatus.ENDED);
+            s.setEndedAt(clock.instant());
+            s.setEndNote(note);
+            log(s, "ENDED", ParticipantRole.SYSTEM, ActorResolver.currentOptional().orElse(null), note);
+        }
     }
 
     @Transactional

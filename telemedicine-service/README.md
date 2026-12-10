@@ -77,12 +77,53 @@ MOMS_IT_DB_URL=jdbc:postgresql://localhost:5432/telemedicine_it \
   mvn -pl telemedicine-service test -Dtest='*Test,*IT'             # + schema boot and end-to-end flow on PostgreSQL
 ```
 
+## Phase 2: spoke-to-hub referrals
+
+A PHC / CHC / AAM medical officer (the **spoke**) asks a specialist at a higher facility (the **hub**) for help with a
+patient, either live on video or as a written question answered later.
+
+1. The hub keeps a **telemedicine roster**: which doctor covers which specialty, on which day, between which times.
+2. The spoke picks a hub from `/referrals/hubs`: the hubs above it in the network, nearest first, with who is on duty
+   now. It records the patient's consent and a short clinical summary (complaint, history, vitals, question).
+3. The hub's on-duty doctors get a worklist notification. One **accepts** (a coordinator with `appointment.manage`
+   can assign another roster doctor). For a **LIVE** referral this opens a video room: the specialist joins as
+   moderator, the spoke health worker with the patient joins as assistant.
+4. The specialist writes **advice** (assessment, medicines, investigations, follow-up, transfer recommended or not).
+   A written (ASYNC) referral can be answered without accepting first. The spoke then **closes** it.
+5. The hub can **decline** it, or **escalate** it to the next hub up (e.g. District Hospital → Medical College).
+6. **Response targets:** EMERGENCY 30 min, URGENT 4 h, ROUTINE 24 h. A background job (every minute, one instance at
+   a time) moves a referral nobody accepted in time to the next hub, up to `max-escalations` times. At the top it
+   flags it once to every doctor with `appointment.consult` at that hub.
+
+A referral is visible only to the referring facility and the hub currently holding it; the side (SPOKE / HUB) comes
+from the caller's working hospital.
+
+| Method | Path (`/api/v1/telemedicine`) | Permission |
+|---|---|---|
+| GET | `/referrals/specialties`, `/referrals/hubs?specialty=` | appointment.read or treatment.read |
+| POST | `/referrals` | treatment.encounter.manage or appointment.consult |
+| GET | `/referrals?box=INCOMING\|OUTGOING&status=&overdue=`, `/referrals/{id}`, `/referrals/{id}/events` | appointment.read or treatment.read |
+| POST | `/referrals/{id}/accept`, `/decline`, `/escalate`, `/advice` | appointment.consult (hub) |
+| POST | `/referrals/{id}/join` | consult (hub doctor) or encounter.manage / check-in (spoke) |
+| POST | `/referrals/{id}/close`, `/cancel` | treatment.encounter.manage or appointment.consult (spoke) |
+| GET / POST / PUT / DELETE | `/roster`, `/roster/{id}` | read: appointment.read; change: appointment.schedule.manage |
+
+The organisation dashboard (`/dashboard`) now also returns `referrals`: per hub, received, advised, declined, open,
+overdue and the average minutes to accept.
+
+| Setting | Environment variable | Default |
+|---|---|---|
+| `moms.telemedicine.referral.emergency-target` | `MOMS_TELE_REFERRAL_EMERGENCY_TARGET` | `PT30M` |
+| `moms.telemedicine.referral.urgent-target` | `MOMS_TELE_REFERRAL_URGENT_TARGET` | `PT4H` |
+| `moms.telemedicine.referral.routine-target` | `MOMS_TELE_REFERRAL_ROUTINE_TARGET` | `PT24H` |
+| `moms.telemedicine.referral.auto-escalate` | `MOMS_TELE_REFERRAL_AUTO_ESCALATE` | `true` |
+| `moms.telemedicine.referral.max-escalations` | `MOMS_TELE_REFERRAL_MAX_ESCALATIONS` | `2` |
+| `moms.telemedicine.referral.job-interval` | `MOMS_TELE_REFERRAL_JOB_INTERVAL` | `PT1M` |
+
 ## Next phases (not in this service yet)
 
-1. **Spoke-to-hub referral:** a PHC / CHC medical officer requests a specialist at the hub; specialist roster,
-   on-call queue, response-time targets and escalation; cross-facility access to the case.
-2. **Store-and-forward and devices:** images, tele-ECG, reports reviewed later by the hub.
-3. **Ayushman Bharat:** PM-JAY eligibility and referral to empanelled hospitals; AAM service-package tagging;
+1. **Store-and-forward and devices:** images, tele-ECG, reports reviewed later by the hub.
+2. **Ayushman Bharat:** PM-JAY eligibility and referral to empanelled hospitals; AAM service-package tagging;
    ABDM care-context linking of teleconsultation records; HMIS / NCD reporting.
-4. **Messages:** a dedicated teleconsultation SMS / WhatsApp template with the join link (needs a template in
+3. **Messages:** a dedicated teleconsultation SMS / WhatsApp template with the join link (needs a template in
    notification-service). The patient app page to link to is `/patient/teleconsult/{appointmentId}?hospitalId={hospitalId}`.

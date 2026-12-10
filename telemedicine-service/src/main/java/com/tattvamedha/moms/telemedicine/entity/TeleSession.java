@@ -26,8 +26,13 @@ public class TeleSession extends HospitalScopedEntity {
     @Column(name = "session_number", nullable = false, updatable = false, length = 30)
     private String sessionNumber;
 
-    @Column(name = "appointment_id", nullable = false, updatable = false)
+    /** The appointment of a booked teleconsultation; NULL for a spoke-to-hub referral session. */
+    @Column(name = "appointment_id", updatable = false)
     private UUID appointmentId;
+
+    /** The spoke-to-hub referral this session belongs to (held at the hub, joined from the spoke). */
+    @Column(name = "referral_id", updatable = false)
+    private UUID referralId;
 
     @Column(name = "appointment_number", length = 30)
     private String appointmentNumber;

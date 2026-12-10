@@ -25,12 +25,18 @@ public class TeleDashboardService {
 
     private final TeleSessionRepository sessions;
     private final TeleFacilityRepository facilities;
+    private final com.tattvamedha.moms.telemedicine.repository.TeleReferralRepository referrals;
     private final ScopeResolver scopes;
+    private final java.time.Clock clock;
 
-    public TeleDashboardService(TeleSessionRepository sessions, TeleFacilityRepository facilities, ScopeResolver scopes) {
+    public TeleDashboardService(TeleSessionRepository sessions, TeleFacilityRepository facilities,
+                                com.tattvamedha.moms.telemedicine.repository.TeleReferralRepository referrals,
+                                ScopeResolver scopes, java.time.Clock clock) {
         this.sessions = sessions;
         this.facilities = facilities;
+        this.referrals = referrals;
         this.scopes = scopes;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -79,8 +85,17 @@ public class TeleDashboardService {
             allMinutes += m;
         }
         rows.sort(Comparator.comparingLong(FacilityStats::total).reversed());
+        List<com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats> hubs = new ArrayList<>();
+        for (Object[] row : referrals.summarise(tenantId, from, to, clock.instant())) {
+            long responded = ((Number) row[8]).longValue();
+            hubs.add(new com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats((UUID) row[0], (String) row[1],
+                    ((Number) row[2]).longValue(), ((Number) row[3]).longValue(), ((Number) row[4]).longValue(),
+                    ((Number) row[5]).longValue(), ((Number) row[6]).longValue(),
+                    responded == 0 ? null : round(((Number) row[7]).doubleValue() / responded)));
+        }
+        hubs.sort(Comparator.comparingLong(com.tattvamedha.moms.telemedicine.dto.ReferralDtos.HubReferralStats::received).reversed());
         return new DashboardResponse(from, to, total, completed, cancelled, open,
-                timed == 0 ? null : round(allMinutes / timed), rows);
+                timed == 0 ? null : round(allMinutes / timed), rows, hubs);
     }
 
     private static double round(double v) {
