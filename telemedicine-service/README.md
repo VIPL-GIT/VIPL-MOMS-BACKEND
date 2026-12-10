@@ -143,9 +143,29 @@ overdue and the average minutes to accept.
 
 See [TESTING.md](TESTING.md) for automated tests and the manual test scripts.
 
+## Phase 4: store-and-forward
+
+Files are sent with a referral for the hub to review later: ECG tracings, X-ray and clinical photographs, fundus
+photographs, laboratory and imaging reports. "Written advice" referrals are now labelled **store-and-forward**.
+
+- **Upload:** the file goes to the central file store (records-service), category `TELE_ATTACHMENT`, with its
+  normal type and size checks. Then `POST /referrals/{id}/attachments` links it with its kind, a note and when it was
+  taken. Either side may add files while the referral is open; at most 20 per referral.
+- **Open:** `GET /referrals/{id}/attachments/{attachmentId}/content`. telemedicine-service allows only the referring
+  facility and the hub currently holding the referral, then reads the bytes over the file store's internal API.
+  The file store itself refuses direct access to these files. Every opening is audited. Files follow the referral
+  when it is escalated.
+- **Review:** `POST /referrals/{id}/attachments/{attachmentId}/review` records the specialist's finding per file.
+  Reviewing a store-and-forward referral assigns it to that specialist, like advising does. The referral shows how
+  many files are not reviewed yet.
+- **Questions:** `POST /referrals/{id}/request-info` (hub) and `POST /referrals/{id}/info-reply` (spoke): the
+  specialist asks for more (another view, a lab value) and the referring facility answers.
+- **Remove:** `DELETE /referrals/{id}/attachments/{attachmentId}`, only by the side that sent the file, before it is
+  reviewed and while the referral is open.
+
 ## Next phases (not in this service yet)
 
-1. **Store-and-forward and devices:** images, tele-ECG, reports reviewed later by the hub.
+1. **Devices:** direct feeds from ECG machines and other devices; DICOM viewing through PACS.
 2. **Ayushman Bharat, further:** online PM-JAY beneficiary check and pre-authorisation (NHA TMS) once the state is
    onboarded; HMIS / NCD portal reporting.
 3. **Messages:** a dedicated teleconsultation SMS / WhatsApp template with the join link (needs a template in

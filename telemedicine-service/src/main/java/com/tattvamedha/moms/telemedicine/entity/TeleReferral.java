@@ -183,4 +183,21 @@ public class TeleReferral extends TenantScopedEntity {
 
     @Column(name = "pmjay_checked_by_name", length = 200)
     private String pmjayCheckedByName;
+
+    /** Store-and-forward files sent with the referral (not removed), and how many the hub has not reviewed yet. */
+    @Column(name = "attachment_count", nullable = false)
+    private int attachmentCount;
+
+    @Column(name = "unreviewed_count", nullable = false)
+    private int unreviewedCount;
+
+    /** The hub asked the referring facility for more information (open until the spoke answers). */
+    @Column(name = "info_request", length = 1000)
+    private String infoRequest;
+
+    @Column(name = "info_requested_at")
+    private Instant infoRequestedAt;
+
+    @Column(name = "info_provided_at")
+    private Instant infoProvidedAt;
 }

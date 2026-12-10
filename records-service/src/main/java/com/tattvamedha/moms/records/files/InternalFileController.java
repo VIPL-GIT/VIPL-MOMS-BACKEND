@@ -88,6 +88,19 @@ public class InternalFileController {
         }
     }
 
+    /** A file of a category whose owning service checks access (telemedicine attachments). Service tokens only. */
+    @org.springframework.web.bind.annotation.GetMapping("/{id}/content")
+    @PreAuthorize("hasAuthority('internal.service')")
+    public org.springframework.http.ResponseEntity<byte[]> content(@PathVariable UUID id,
+                                                                   @org.springframework.web.bind.annotation.RequestParam String category,
+                                                                   @org.springframework.web.bind.annotation.RequestParam UUID ownerId,
+                                                                   HttpServletRequest http) throws java.io.IOException {
+        FileService.Content c = files.internalContent(id, category, ownerId, scope(http).tenantId());
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(c.contentType()))
+                .body(java.nio.file.Files.readAllBytes(c.path()));
+    }
+
     /** Public discovery: a published logo / department picture / doctor photo (service tokens only). */
     @org.springframework.web.bind.annotation.GetMapping("/{id}/public-image")
     @PreAuthorize("hasAuthority('internal.service')")

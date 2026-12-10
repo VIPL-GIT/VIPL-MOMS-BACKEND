@@ -8,6 +8,7 @@ This guide has three parts:
    - teleconsultation (Phase 1)
    - spoke-to-hub referral (Phase 2)
    - Ayushman Bharat (Phase 3)
+   - store-and-forward (Phase 4)
 
 Work on the `feature/telemedicine` branch of both repositories. Use test patients only; never real patient data on a
 test server.
@@ -35,6 +36,18 @@ services. Without `MOMS_IT_DB_URL`, the `*IT` tests are skipped and only the uni
 | `TeleconsultationFlowIT` | Phase 1 end to end: network, open, consent, doctor and patient join, end, timeline, dashboard |
 | `SpokeToHubReferralFlowIT` | Phase 2 end to end: roster, hubs, refer, accept, both join, advise, close, decline, escalation by hand and by the overdue job |
 | `AyushmanBharatIT` | Phase 3: PM-JAY and AAM flags, service packages, PM-JAY status, transfer options, ABDM/patient timeline, AAM dashboard |
+| `StoreAndForwardIT` | Phase 4: attach, open (only spoke and current hub), review, ask and answer, remove rules, files follow escalation |
+
+Phase 4 also touched records-service (the central file store). Its file tests use their own password variable:
+
+```bash
+createdb records_it
+MOMS_IT_DB_URL=jdbc:postgresql://localhost:5432/records_it MOMS_IT_DB_PASSWORD=<your local password> \
+  mvn -B -pl records-service test -Dtest='File*,TeleAttachment*' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+`TeleAttachmentFilesIT` proves telemedicine files cannot be opened directly from the file store, only through
+telemedicine-service for the right referral.
 
 Frontend:
 
@@ -54,6 +67,7 @@ Run these services:
 
 - Core: eureka-server, api-gateway, auth-service, tenant-service, hospital-service, administration-service.
 - Clinical: healthcare-consumer-service, appointment-service, treatment-service, notification-service.
+- For Phase 4 files: records-service (the central file store).
 - For the Phase 3 ABDM check: integration-service.
 - telemedicine-service on port 8102, plus the frontend.
 
@@ -170,6 +184,28 @@ Mark each step Pass or Fail. For a Fail, note the screen, the time, the user, an
 | 3.9 | ABDM user at AAM (ABDM set to MOCK in integration settings; patient's ABHA linked) | On the patient's ABDM care-context screen, click Refresh | A care context "Teleconsultation advice, <date> — Specialist advice …" appears (type OP consultation) and can be linked to the ABHA. |
 | 3.10 | Teleconsult doctor | Patient history of the Phase 1 patient | Shows "Video teleconsultation with Dr. … (TS-…)". |
 
+### Phase 4: store-and-forward
+
+Have ready: an ECG as PDF, a phone photo (JPG) of an X-ray, and one file that is too large (over 4 MB) or of the
+wrong type (for example a .docx).
+
+| # | Who | Steps | Expected |
+|---|---|---|---|
+| 4.1 | Medical officer (PHC) | New referral to the DH, Cardiology, Routine, **Store-and-forward**. Open it. | The referral page shows "Files for the specialist" with an upload box. |
+| 4.2 | MO | Choose "ECG tracing", note "12-lead, 25 mm/s", time taken; upload the ECG PDF | "File attached". The file is listed with the note and time; status "Not reviewed". The list page shows "1 file". |
+| 4.3 | MO | Upload the .docx, then the oversized file | Both are refused before upload, with a clear message about the type or size. |
+| 4.4 | MO | Upload an X-ray photo by mistake, then remove it (bin icon) | Removed; the timeline shows "File removed". |
+| 4.5 | Specialist 1 (DH) | Incoming list | The row shows "1 file · 1 to review". |
+| 4.6 | Specialist 1 | Open the ECG (eye icon), then download it | Opens in a new tab or downloads. The audit log has "TELE_FILE_VIEWED". |
+| 4.7 | Specialist 3 (MC) | Paste the file's address, or open the referral | Not found: the MC does not hold this referral. |
+| 4.8 | Specialist 1 | Review the ECG: "Sinus rhythm, frequent VPCs" | The finding is shown with the name and time. The referral becomes Accepted and assigned to Specialist 1; the to-review count is 0. |
+| 4.9 | MO | Try to remove the reviewed ECG | No bin icon; the API refuses with "the specialist has reviewed this file". |
+| 4.10 | Specialist 1 | Ask for more information: "Please send chest X-ray and serum potassium" | The PHC gets a notification. In the outgoing list the referral shows "Specialist asked a question". |
+| 4.11 | MO | Attach the X-ray, then Reply: "X-ray attached; potassium 3.1" | The question card shows it was answered. Specialist 1 is notified. The timeline shows the question and the reply. |
+| 4.12 | Specialist 1 | Review the X-ray, then send Advice | Status Advised. Adding files afterwards is no longer offered. |
+| 4.13 | MO + Specialist 1 | New store-and-forward referral with a photo; Specialist 1 escalates it to the MC | Specialist 3 (MC) can open the photo; Specialist 1 (DH) no longer can. |
+| 4.14 | Anyone | Log in as a DH user and open `/api/v1/files/<fileId>/content` directly (file id from the browser's network tab) | Refused: these files open only through the referral. |
+
 ### Negative and security checks (all phases)
 
 - A user of another organisation cannot open any referral or session URL; they get Not found.
@@ -185,5 +221,7 @@ Mark each step Pass or Fail. For a Fail, note the screen, the time, the user, an
   texts need templates in notification-service.
 - **PM-JAY status is recorded by staff.** It is not checked online: live checks on the NHA beneficiary system need
   the state's PM-JAY onboarding and credentials.
+- **Store-and-forward files** are images (JPG, PNG, WebP) and PDFs up to the file store's medical-document limit
+  (4 MB by default, set in the file settings). DICOM and direct ECG-machine feeds are not included.
 - **ABDM content:** the document shared through ABDM carries the summary line (who advised, from where). The full
   advice text stays in MOMS, like other MOMS care contexts today.

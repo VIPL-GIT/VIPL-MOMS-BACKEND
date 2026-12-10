@@ -359,6 +359,24 @@ public class FileService {
         return new Content(f, store.resolve(key), f.contentType());
     }
 
+    /** Categories whose owning service checks access itself and reads the bytes over the internal API. */
+    static final java.util.Set<FileCategory> SERVICE_READ_CATEGORIES = java.util.EnumSet.of(FileCategory.TELE_ATTACHMENT);
+
+    /**
+     * Service callers only: the bytes of an attached file of a service-checked category, for the owner and organisation
+     * the caller names. The calling service has already decided that its user may see the owner record.
+     */
+    public Content internalContent(UUID fileId, String category, UUID ownerId, UUID tenantId) {
+        StoredFile f = findAny(fileId);
+        if (f == null || !"ATTACHED".equals(f.status()) || !SERVICE_READ_CATEGORIES.contains(f.category())
+                || !f.category().name().equals(category) || !Objects.equals(f.ownerId(), ownerId)
+                || !Objects.equals(f.tenantId(), tenantId)) {
+            throw notAvailable();
+        }
+        if (!store.exists(f.storageKey())) throw notAvailable();
+        return new Content(f, store.resolve(f.storageKey()), f.contentType());
+    }
+
     /** Image categories that may be shown on public hospital pages (once the owner record is published). */
     static final java.util.Set<FileCategory> PUBLIC_IMAGE_CATEGORIES = java.util.EnumSet.of(FileCategory.HOSPITAL_LOGO,
             FileCategory.DEPARTMENT_IMAGE, FileCategory.STAFF_PHOTO);
@@ -414,6 +432,8 @@ public class FileService {
             case BILLING -> actor.hasAny("billing.read", "billing.invoice.create", "billing.payment.collect") && sameHospital(actor, f);
             // A patient's outside report belongs to the patient, not to one hospital: clinicians of the organisation may read it.
             case EXTERNAL_REPORT -> actor.hasAny("records.read", "treatment.read");
+            // Opened only through telemedicine-service, which checks the referral (see internalContent).
+            case TELEMEDICINE -> false;
         };
         if (!allowed) {
             log.warn("File access refused fileId={} category={} userId={}", f.id(), f.category(), actor.userId());

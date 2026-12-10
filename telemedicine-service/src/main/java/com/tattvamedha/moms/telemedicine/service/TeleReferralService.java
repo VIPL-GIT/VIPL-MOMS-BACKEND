@@ -364,6 +364,47 @@ public class TeleReferralService {
         return sessionService.admit(s, ParticipantRole.ASSISTANT, scope.actor(), audioOnly);
     }
 
+    // ------------------------------------------------------------------ store-and-forward: questions to the spoke
+
+    /** The hub specialist needs more before advising (another view, a repeat ECG, a lab value). */
+    @Transactional
+    public ReferralResponse requestInfo(UUID id, String question) {
+        Scope scope = scopes.hospitalScope();
+        CurrentActor actor = scope.actor();
+        TeleReferral r = lockAs(scope, id, HUB);
+        if (r.getStatus() == TeleReferralStatus.REQUESTED && r.getMode() == ReferralMode.ASYNC) {
+            assign(scope, actor, r, null);   // asking a question takes the written referral, like advising does
+        } else if (r.getStatus() != TeleReferralStatus.ACCEPTED) {
+            throw new InvalidStateTransitionException("REFERRAL_NOT_ACCEPTED", "Accept the referral before asking for more information.");
+        }
+        requireAssigned(actor, r);
+        r.setInfoRequest(question.trim());
+        r.setInfoRequestedAt(clock.instant());
+        r.setInfoProvidedAt(null);
+        log(r, scope.hospitalId(), "INFO_REQUESTED", actor, r.getInfoRequest());
+        notifySpoke(r, "info-requested-" + r.getInfoRequestedAt().toEpochMilli());
+        return view(r, HUB);
+    }
+
+    /** The referring facility answers the hub's question (after adding any files asked for). */
+    @Transactional
+    public ReferralResponse replyInfo(UUID id, String reply) {
+        Scope scope = scopes.hospitalScope();
+        TeleReferral r = lockAs(scope, id, SPOKE);
+        requireOpen(r);
+        if (r.getInfoRequestedAt() == null || r.getInfoProvidedAt() != null) {
+            throw new InvalidStateTransitionException("NO_OPEN_QUESTION", "The hub has not asked for more information.");
+        }
+        r.setInfoProvidedAt(clock.instant());
+        log(r, scope.hospitalId(), "INFO_PROVIDED", scope.actor(), reply.trim());
+        if (r.getAssignedDoctorId() != null) {
+            notifications.toStaff(r.getTenantId(), r.getToHospitalId(), "STAFF_WORKLIST_ITEM", "tele-referral-info:" + r.getId() + ":"
+                            + r.getInfoProvidedAt().toEpochMilli(), List.of(r.getAssignedDoctorId()), null, DEEP_LINK + r.getId(),
+                    Map.of("referralNumber", r.getReferralNumber()), "TeleReferral", r.getId());
+        }
+        return view(r, SPOKE);
+    }
+
     // ------------------------------------------------------------------ Ayushman Bharat (PM-JAY)
 
     /**
@@ -481,7 +522,7 @@ public class TeleReferralService {
                 });
     }
 
-    private void assign(Scope scope, CurrentActor actor, TeleReferral r, UUID doctorId) {
+    void assign(Scope scope, CurrentActor actor, TeleReferral r, UUID doctorId) {
         UUID doctor = doctorId == null ? actor.staffId() : doctorId;
         if (doctor == null) {
             throw new BusinessRuleException("NOT_A_CLINICIAN", "Your account is not linked to a doctor's staff record.");
@@ -507,7 +548,7 @@ public class TeleReferralService {
         }
     }
 
-    private static void requireAssigned(CurrentActor actor, TeleReferral r) {
+    static void requireAssigned(CurrentActor actor, TeleReferral r) {
         if (actor.staffId() != null && actor.staffId().equals(r.getAssignedDoctorId())) {
             return;
         }
@@ -517,7 +558,7 @@ public class TeleReferralService {
         throw new ScopeViolationException("NOT_ASSIGNED_SPECIALIST", "Only the specialist who accepted this referral can do this.");
     }
 
-    private static void requireOpen(TeleReferral r) {
+    static void requireOpen(TeleReferral r) {
         if (!r.getStatus().open()) {
             throw new InvalidStateTransitionException("REFERRAL_CLOSED", "This referral is " + r.getStatus().name().toLowerCase() + ".");
         }
@@ -530,7 +571,7 @@ public class TeleReferralService {
     }
 
     /** Loads with a row lock and checks the caller acts from the expected side (spoke or current hub). */
-    private TeleReferral lockAs(Scope scope, UUID id, String expected) {
+    TeleReferral lockAs(Scope scope, UUID id, String expected) {
         TeleReferral r = referrals.lock(id, scope.tenantId()).orElseThrow(() -> new ResourceNotFoundException("Referral"));
         String side = side(scope, r);
         if (!expected.equals(side)) {
@@ -551,11 +592,11 @@ public class TeleReferralService {
         throw new ResourceNotFoundException("Referral");
     }
 
-    private ReferralResponse view(TeleReferral r, String side) {
+    ReferralResponse view(TeleReferral r, String side) {
         return ReferralResponse.of(r, clock.instant(), side);
     }
 
-    private void log(TeleReferral r, UUID hospitalId, String type, CurrentActor actor, String note) {
+    void log(TeleReferral r, UUID hospitalId, String type, CurrentActor actor, String note) {
         TeleReferralEvent e = new TeleReferralEvent();
         e.setReferralId(r.getId());
         e.setHospitalId(hospitalId);
@@ -568,7 +609,7 @@ public class TeleReferralService {
     }
 
     /** New work at the hub: the specialists on duty for the specialty, or every doctor there when nobody is rostered. */
-    private void notifyHub(TeleReferral r) {
+    void notifyHub(TeleReferral r) {
         ZonedDateTime now = ZonedDateTime.now(clock.withZone(zone));
         List<UUID> onDuty = roster.findByTenantIdAndHospitalIdInAndActiveTrue(r.getTenantId(), List.of(r.getToHospitalId())).stream()
                 .filter(e -> e.getSpecialty() == r.getSpecialty() && e.onDutyAt(now.getDayOfWeek(), now.toLocalTime()))
@@ -579,7 +620,7 @@ public class TeleReferralService {
                 Map.of("referralNumber", r.getReferralNumber(), "priority", r.getPriority().name()), "TeleReferral", r.getId());
     }
 
-    private void notifySpoke(TeleReferral r, String what) {
+    void notifySpoke(TeleReferral r, String what) {
         if (r.getReferredByStaffId() == null) {
             return;
         }
@@ -588,7 +629,7 @@ public class TeleReferralService {
                 DEEP_LINK + r.getId(), Map.of("referralNumber", r.getReferralNumber()), "TeleReferral", r.getId());
     }
 
-    private static String blankToNull(String s) {
+    static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
     }
 

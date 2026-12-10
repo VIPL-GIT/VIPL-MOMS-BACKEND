@@ -5,6 +5,7 @@ import com.tattvamedha.moms.common.api.PageResponse;
 import com.tattvamedha.moms.telemedicine.dto.ReferralDtos.*;
 import com.tattvamedha.moms.telemedicine.entity.enums.Specialty;
 import com.tattvamedha.moms.telemedicine.entity.enums.TeleReferralStatus;
+import com.tattvamedha.moms.telemedicine.service.TeleAttachmentService;
 import com.tattvamedha.moms.telemedicine.service.TeleReferralService;
 import com.tattvamedha.moms.telemedicine.video.JoinTicket;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +15,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,9 +37,11 @@ public class TeleReferralController {
     private static final String ANSWER = "hasAuthority('appointment.consult')";
 
     private final TeleReferralService service;
+    private final com.tattvamedha.moms.telemedicine.service.TeleAttachmentService attachments;
 
-    public TeleReferralController(TeleReferralService service) {
+    public TeleReferralController(TeleReferralService service, com.tattvamedha.moms.telemedicine.service.TeleAttachmentService attachments) {
         this.service = service;
+        this.attachments = attachments;
     }
 
     @GetMapping("/specialties")
@@ -131,6 +137,66 @@ public class TeleReferralController {
     @PreAuthorize(READ)
     public ApiResponse<List<TransferOption>> transferOptions(@PathVariable UUID id) {
         return ApiResponse.ok(service.transferOptions(id));
+    }
+
+    // ------------------------------------------------------------------ store-and-forward
+
+    @PostMapping("/{id}/request-info")
+    @Operation(summary = "Hub: ask the referring facility for more information or files")
+    @PreAuthorize(ANSWER)
+    public ApiResponse<ReferralResponse> requestInfo(@PathVariable UUID id, @Valid @RequestBody InfoRequest r) {
+        return ApiResponse.ok("TELE_REFERRAL_INFO_REQUESTED", "Question sent to the referring facility.", service.requestInfo(id, r.question()));
+    }
+
+    @PostMapping("/{id}/info-reply")
+    @Operation(summary = "Spoke: answer the hub's question")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'appointment.consult', 'appointment.checkin')")
+    public ApiResponse<ReferralResponse> replyInfo(@PathVariable UUID id, @Valid @RequestBody InfoReplyRequest r) {
+        return ApiResponse.ok("TELE_REFERRAL_INFO_PROVIDED", "Reply sent to the hub.", service.replyInfo(id, r.reply()));
+    }
+
+    @GetMapping("/{id}/attachments")
+    @PreAuthorize(READ)
+    public ApiResponse<List<AttachmentResponse>> attachments(@PathVariable UUID id) {
+        return ApiResponse.ok(attachments.list(id));
+    }
+
+    @PostMapping("/{id}/attachments")
+    @Operation(summary = "Attach an uploaded file (ECG, X-ray, photograph, report) to the referral")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'appointment.consult', 'appointment.checkin')")
+    public ResponseEntity<ApiResponse<AttachmentResponse>> attach(@PathVariable UUID id, @Valid @RequestBody AttachmentRequest r) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.created("TELE_FILE_ADDED", "File attached.", attachments.add(id, r)));
+    }
+
+    @GetMapping("/{id}/attachments/{attachmentId}/content")
+    @Operation(summary = "Open a referral file (referring facility or the hub holding the referral)")
+    @PreAuthorize(READ)
+    public ResponseEntity<byte[]> content(@PathVariable UUID id, @PathVariable UUID attachmentId,
+                                          @RequestParam(defaultValue = "false") boolean download) {
+        TeleAttachmentService.Download d = attachments.content(id, attachmentId);
+        String name = d.filename() == null ? "referral-file" : d.filename().replaceAll("[\\r\\n\"]", "_");
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(d.contentType()))
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.builder(download ? "attachment" : "inline")
+                        .filename(name, java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(d.bytes());
+    }
+
+    @PostMapping("/{id}/attachments/{attachmentId}/review")
+    @Operation(summary = "Hub specialist: record the finding on one file")
+    @PreAuthorize(ANSWER)
+    public ApiResponse<AttachmentResponse> review(@PathVariable UUID id, @PathVariable UUID attachmentId, @Valid @RequestBody FindingRequest r) {
+        return ApiResponse.ok("TELE_FILE_REVIEWED", "Finding saved.", attachments.review(id, attachmentId, r.finding()));
+    }
+
+    @DeleteMapping("/{id}/attachments/{attachmentId}")
+    @PreAuthorize("hasAnyAuthority('treatment.encounter.manage', 'appointment.consult', 'appointment.checkin')")
+    public ApiResponse<Void> removeAttachment(@PathVariable UUID id, @PathVariable UUID attachmentId) {
+        attachments.remove(id, attachmentId);
+        return ApiResponse.ok("TELE_FILE_REMOVED", "File removed.", null);
     }
 
     /** Hub: the accepted specialist (moderator). Spoke: the health worker with the patient. Personal token, no-store. */

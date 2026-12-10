@@ -42,6 +42,13 @@ public enum FileCategory {
      */
     EXTERNAL_REPORT("PATIENT", Kind.IMAGE_OR_PDF, SizeGroup.MEDICAL_DOCUMENT, "patients/%s/external-reports", true,
             List.of("records.manage"), View.EXTERNAL_REPORT),
+    /**
+     * Store-and-forward telemedicine: ECG tracings, photographs and reports sent with a spoke-to-hub referral. Readable
+     * only through telemedicine-service, which allows the referring facility and the hub currently holding the referral
+     * (a hospital-wide rule here would hide the file from the hub, or show it to every hospital).
+     */
+    TELE_ATTACHMENT("TELE_REFERRAL", Kind.IMAGE_OR_PDF, SizeGroup.MEDICAL_DOCUMENT, "telemedicine/%s/attachments", true,
+            List.of("treatment.encounter.manage", "appointment.consult", "appointment.checkin"), View.TELEMEDICINE),
     /** Receipts, invoice supporting documents and refund paperwork. */
     BILLING_ATTACHMENT("INVOICE", Kind.IMAGE_OR_PDF, SizeGroup.FINANCIAL_DOCUMENT, "billing/%s/attachments", true,
             List.of("billing.invoice.create", "billing.payment.collect", "billing.refund.approve", "billing.claim.manage"), View.BILLING);
@@ -53,7 +60,7 @@ public enum FileCategory {
     public enum SizeGroup { PROFILE_PHOTO, LOGO, FACILITY_IMAGE, MEDICINE_IMAGE, MEDICAL_DOCUMENT, CERTIFICATE, FINANCIAL_DOCUMENT }
 
     /** Who may see the file once it is attached (always within the same organisation). */
-    public enum View { ORGANISATION, PATIENT_CARE, CLINICAL_RECORD, STAFF_RECORD, LABORATORY, IMAGING, PROCEDURE, BILLING, EXTERNAL_REPORT }
+    public enum View { ORGANISATION, PATIENT_CARE, CLINICAL_RECORD, STAFF_RECORD, LABORATORY, IMAGING, PROCEDURE, BILLING, EXTERNAL_REPORT, TELEMEDICINE }
 
     private final String ownerType;
     private final Kind kind;

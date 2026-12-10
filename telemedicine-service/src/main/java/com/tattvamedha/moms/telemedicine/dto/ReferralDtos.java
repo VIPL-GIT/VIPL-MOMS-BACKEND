@@ -89,7 +89,8 @@ public final class ReferralDtos {
                                    String cancelReason, String closingNote, Instant closedAt, Instant createdAt,
                                    long version, String side, com.tattvamedha.moms.telemedicine.entity.enums.AamServicePackage servicePackage,
                                    com.tattvamedha.moms.telemedicine.entity.enums.PmjayStatus pmjayStatus, String pmjayBeneficiaryId, Instant pmjayCheckedAt,
-                                   String pmjayCheckedByName) {
+                                   String pmjayCheckedByName, int attachmentCount, int unreviewedCount,
+                                   String infoRequest, Instant infoRequestedAt, Instant infoProvidedAt) {
 
         /** {@code side}: SPOKE or HUB, as seen by the caller's hospital. */
         public static ReferralResponse of(TeleReferral r, Instant now, String side) {
@@ -105,7 +106,8 @@ public final class ReferralDtos {
                     r.getSuggestedMedicines(), r.getInvestigations(), r.getFollowUp(), r.isTransferRecommended(),
                     r.getAdvisedAt(), r.getDeclineReason(), r.getCancelReason(), r.getClosingNote(), r.getClosedAt(),
                     r.getCreatedAt(), r.getVersion(), side, r.getServicePackage(), r.getPmjayStatus(),
-                    r.getPmjayBeneficiaryId(), r.getPmjayCheckedAt(), r.getPmjayCheckedByName());
+                    r.getPmjayBeneficiaryId(), r.getPmjayCheckedAt(), r.getPmjayCheckedByName(), r.getAttachmentCount(),
+                    r.getUnreviewedCount(), r.getInfoRequest(), r.getInfoRequestedAt(), r.getInfoProvidedAt());
         }
     }
 
@@ -141,6 +143,36 @@ public final class ReferralDtos {
         public static RosterResponse of(TeleRosterEntry e, boolean onDutyNow) {
             return new RosterResponse(e.getId(), e.getSpecialty(), e.getDoctorId(), e.getDoctorName(), e.getDayOfWeek(),
                     e.getStartTime(), e.getEndTime(), e.isActive(), onDutyNow, e.getVersion());
+        }
+    }
+
+    // ------------------------------------------------------------------ store-and-forward
+
+    /** Links a file already uploaded to the central file store (category TELE_ATTACHMENT, owner = the referral). */
+    public record AttachmentRequest(@NotNull(message = "Upload the file first") UUID fileId,
+                                    @NotNull(message = "Choose what the file shows") com.tattvamedha.moms.telemedicine.entity.enums.AttachmentKind kind,
+                                    @Size(max = 500) String description,
+                                    Instant capturedAt) {
+    }
+
+    public record FindingRequest(@NotBlank(message = "Write what you see in this file") @Size(max = 2000) String finding) {
+    }
+
+    public record InfoRequest(@NotBlank(message = "Write what you need from the referring facility") @Size(max = 1000) String question) {
+    }
+
+    public record InfoReplyRequest(@NotBlank(message = "Write a short reply") @Size(max = 1000) String reply) {
+    }
+
+    public record AttachmentResponse(UUID id, UUID fileId, com.tattvamedha.moms.telemedicine.entity.enums.AttachmentKind kind,
+                                     String originalFilename, String contentType, long sizeBytes, String description,
+                                     Instant capturedAt, String side, String uploadedByName, Instant uploadedAt,
+                                     String finding, String reviewedByName, Instant reviewedAt, long version) {
+
+        public static AttachmentResponse of(com.tattvamedha.moms.telemedicine.entity.TeleReferralAttachment a) {
+            return new AttachmentResponse(a.getId(), a.getFileId(), a.getKind(), a.getOriginalFilename(), a.getContentType(),
+                    a.getSizeBytes(), a.getDescription(), a.getCapturedAt(), a.getSide(), a.getUploadedByName(), a.getCreatedAt(),
+                    a.getFinding(), a.getReviewedByName(), a.getReviewedAt(), a.getVersion());
         }
     }
 
